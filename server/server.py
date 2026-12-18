@@ -70,6 +70,7 @@ CACHE = DATA / "cache"
 CACHE.mkdir(parents=True, exist_ok=True)
 
 import engines  # noqa: E402  (до numpy/ctranslate2: на Windows подключает DLL CUDA)
+from i18n import t  # noqa: E402
 
 ENGINE, MODEL_NAME, COMPUTE_TYPE, DEVICE_INFO = engines.detect()
 
@@ -96,7 +97,7 @@ def find_ffmpeg():
 
 FFMPEG = find_ffmpeg()
 if not FFMPEG:
-    sys.exit("Не найден ffmpeg (pip install imageio-ffmpeg)")
+    sys.exit(t("no_ffmpeg"))
 
 # yt-dlp нужен JavaScript-движок для YouTube: deno из pip-пакета, иначе node
 _deno = _bin_near_python("deno")
@@ -281,9 +282,9 @@ def job_id_for(url):
     with yt_dlp.YoutubeDL(ydl_opts(extract_flat=True)) as ydl:
         info = ydl.extract_info(url, download=False)
     if info.get("_type") in ("playlist", "multi_video", "url", "url_transparent"):
-        raise ValueError("По этому адресу не отдельное видео (канал или плейлист). Откройте само видео.")
+        raise ValueError(t("not_a_video"))
     if info.get("is_live"):
-        raise ValueError("Прямые трансляции не поддерживаются")
+        raise ValueError(t("live"))
     jid = re.sub(r"[^\w.-]", "_", f"{info['extractor_key']}-{info['id']}".lower())
     return jid, info
 
@@ -807,8 +808,8 @@ class Handler(BaseHTTPRequestHandler):
             job = jobs.get(m.group(1))
             if not job:
                 if m.group(1) in deleted_ids:
-                    return self.send(410, {"error": "удалено"})
-                return self.send(404, {"error": "нет такой задачи"})
+                    return self.send(410, {"error": t("deleted"), "code": "deleted"})
+                return self.send(404, {"error": t("no_job"), "code": "no_job"})
             was_watched = job.watched()
             job.last_seen = time.time()
             if not was_watched and job.status in ("queued", "paused"):
@@ -824,7 +825,7 @@ class Handler(BaseHTTPRequestHandler):
         # Только JSON: такой запрос чужой сайт не отправит без CORS-разрешения,
         # а мы его не даём. Расширение (host_permissions) и установщик — могут.
         if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
-            return self.send(415, {"error": "нужен Content-Type: application/json"})
+            return self.send(415, {"error": t("json_only")})
         if path == "/shutdown":
             self.send(200, {"ok": True})
             threading.Thread(target=on_shutdown, daemon=True).start()
@@ -839,7 +840,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 job = redo_job(m.group(1), data.get("start", 0))
             except KeyError:
-                return self.send(404, {"error": "нет такой задачи"})
+                return self.send(404, {"error": t("no_job"), "code": "no_job"})
             except Exception as e:
                 return self.send(400, {"error": str(e)})
             return self.send(200, job.summary())
@@ -857,14 +858,14 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             job = jobs.get(m.group(1))
             if not job:
-                return self.send(404, {"error": "нет такой задачи"})
+                return self.send(404, {"error": t("no_job"), "code": "no_job"})
             stop_job(job)
             return self.send(200, job.summary())
         m = re.fullmatch(r"/jobs/([\w.-]+)/focus", path)
         if m:
             job = jobs.get(m.group(1))
             if not job:
-                return self.send(404, {"error": "нет такой задачи"})
+                return self.send(404, {"error": t("no_job"), "code": "no_job"})
             data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             job.focus = max(0.0, float(data.get("start", 0)))
             job.last_seen = time.time()

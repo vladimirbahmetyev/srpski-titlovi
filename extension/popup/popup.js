@@ -10,9 +10,7 @@ $('script').addEventListener('change', (e) => chrome.storage.sync.set({ script: 
 $('fontSize').addEventListener('input', (e) => chrome.storage.sync.set({ fontSize: +e.target.value }));
 
 // подсказки с клавишами под систему: на Mac Option (⌥) вместо Alt (обработчик в content.js ловит оба), ⌘R вместо F5
-const IS_MAC = /Mac/i.test(navigator.userAgentData?.platform || navigator.platform);
-const PICK_HINT = `Или ${IS_MAC ? '⌥ Option' : 'Alt'}+Shift+S на странице`;
-const RELOAD_KEY = IS_MAC ? '⌘R' : 'F5';  // обновить страницу
+const PICK_HINT = T('pickHint', { key: KEYS.mod });
 $('tab').textContent = PICK_HINT;
 
 // Файлы на диске новее загруженного расширения (обновили папку или установщиком): окно
@@ -40,7 +38,7 @@ async function refreshTab() {
     if (st?.active) {
       currentJobId = st.jobId;
       $('stop').hidden = false;
-      $('tab').textContent = 'На этой вкладке включены субтитры';
+      $('tab').textContent = T('subsOnTab');
       return;
     }
   } catch {
@@ -58,7 +56,7 @@ $('pick').addEventListener('click', async () => {
     await chrome.tabs.sendMessage(tab.id, { type: 'pick' });
     window.close();
   } catch {
-    $('tab').textContent = `Обновите страницу (${RELOAD_KEY}) — расширение было загружено или перезагружено после её открытия.`;
+    $('tab').textContent = T('reloadPage', { key: KEYS.reload });
   }
 });
 
@@ -70,13 +68,13 @@ $('stop').addEventListener('click', async () => {
 
 // --- сервер и список видео
 const STATE = {
-  queued: ['Ждёт очереди', 'active'],
-  paused: ['На паузе', 'stopped'],
-  downloading: ['Скачивание аудио', 'active'],
-  transcribing: ['Распознавание', 'active'],
-  done: ['Готово', 'done'],
-  stopped: ['Остановлено', 'stopped'],
-  error: ['Ошибка', 'error'],
+  queued: [T('st_queued'), 'active'],
+  paused: [T('st_paused'), 'stopped'],
+  downloading: [T('st_downloading'), 'active'],
+  transcribing: [T('st_transcribing'), 'active'],
+  done: [T('st_done'), 'done'],
+  stopped: [T('st_stopped'), 'stopped'],
+  error: [T('st_error'), 'error'],
 };
 
 const fmtDur = (s) => {
@@ -109,7 +107,7 @@ async function runAction(id, label, fn) {
   }
   pending.delete(id);
   if (res && res.ok === false) {
-    failed.set(id, res.error || 'не получилось');
+    failed.set(id, res.error || T('failedGeneric'));
     setTimeout(() => { failed.delete(id); renderJobs(lastJobs); }, 5000);
   }
   renderJobs(lastJobs);
@@ -141,8 +139,8 @@ function renderJobs(jobs) {
 function jobItem(j) {
   let [label, cls] = STATE[j.status] || [j.status, ''];
   const orphan = ['queued', 'paused'].includes(j.status) && j.watched === false;
-  if (orphan) [label, cls] = ['На паузе · вкладка закрыта', 'stopped'];
-  if (j.reason === 'all') [label, cls] = ['На паузе · общая пауза', 'stopped'];
+  if (orphan) [label, cls] = [T('pausedTabClosed'), 'stopped'];
+  if (j.reason === 'all') [label, cls] = [T('pausedAllShort'), 'stopped'];
   const pct = Math.round((j.progress || 0) * 100);
   const busy = pending.get(j.id);
   const err = failed.get(j.id);
@@ -169,7 +167,7 @@ function jobItem(j) {
     state.append(spin, busy);
   } else if (err) {
     state.className = 'job-state error';
-    state.textContent = `Ошибка: ${err}`;
+    state.textContent = T('errorPrefix', { e: err });
     state.title = err;
   } else {
     state.className = `job-state ${cls}`;
@@ -178,7 +176,7 @@ function jobItem(j) {
   }
   const right = document.createElement('span');
   right.className = 'job-right';
-  right.textContent = (j.id === currentJobId ? 'эта вкладка · ' : '') + fmtDur(j.duration);
+  right.textContent = (j.id === currentJobId ? T('thisTab') : '') + fmtDur(j.duration);
   const action = jobAction(j);
   if (action) right.append(action);
   if (j.status !== 'downloading') right.append(redoButton(j));
@@ -201,8 +199,8 @@ function deleteButton(j) {
   const b = document.createElement('button');
   const confirming = confirmDeleteId === j.id;
   b.className = 'job-btn del' + (confirming ? ' confirm' : '');
-  b.textContent = confirming ? 'Точно удалить?' : '✕';
-  b.title = 'Удалить субтитры этого видео';
+  b.textContent = confirming ? T('confirmDelete') : '✕';
+  b.title = T('deleteTitle');
   b.addEventListener('click', async () => {
     if (confirmDeleteId !== j.id) {
       confirmDeleteId = j.id;
@@ -213,7 +211,7 @@ function deleteButton(j) {
     }
     confirmDeleteId = null;
     clearTimeout(confirmTimer);
-    const res = await runAction(j.id, 'Удаляю…', () => ask({ type: 'delete', id: j.id }));
+    const res = await runAction(j.id, T('deleting'), () => ask({ type: 'delete', id: j.id }));
     if (res?.ok !== false) {
       hiddenIds.add(j.id); // сразу убрать из списка
       renderJobs(lastJobs);
@@ -230,8 +228,8 @@ function redoButton(j) {
   const b = document.createElement('button');
   const confirming = confirmRedoId === j.id;
   b.className = 'job-btn redo' + (confirming ? ' confirm' : '');
-  b.textContent = confirming ? 'Заново?' : '↻';
-  b.title = 'Распознать заново: если в субтитрах пропуски';
+  b.textContent = confirming ? T('confirmRedo') : '↻';
+  b.title = T('redoTitle');
   b.addEventListener('click', async () => {
     if (confirmRedoId !== j.id) {
       confirmRedoId = j.id;
@@ -246,7 +244,7 @@ function redoButton(j) {
     const tab = await activeTab();
     const pos = await chrome.tabs.sendMessage(tab.id, { type: 'position', id: j.id }).catch(() => null);
     const start = Math.max(0, +pos?.t || 0);
-    const res = await runAction(j.id, 'Начинаю заново…', () => ask({ type: 'redo', id: j.id, start }));
+    const res = await runAction(j.id, T('redoing'), () => ask({ type: 'redo', id: j.id, start }));
     // пусть страница сбросит старые субтитры и ждёт новые
     if (res?.ok !== false) chrome.tabs.sendMessage(tab.id, { type: 'resumed', id: j.id }).catch(() => {});
   });
@@ -260,13 +258,13 @@ function jobAction(j) {
   if (!active && !orphan && j.status !== 'stopped') return null;
   const b = document.createElement('button');
   b.className = 'job-btn' + (active ? ' stop' : '');
-  b.textContent = active ? 'Остановить' : 'Продолжить';
+  b.textContent = active ? T('stop') : T('resume');
   b.addEventListener('click', async () => {
     if (active) {
-      await runAction(j.id, 'Останавливаю…', () => ask({ type: 'stop', id: j.id }));
+      await runAction(j.id, T('stopping'), () => ask({ type: 'stop', id: j.id }));
     } else {
       // без открытой вкладки — распознавать в фоне
-      const res = await runAction(j.id, 'Продолжаю…',
+      const res = await runAction(j.id, T('resuming'),
         () => ask({ type: 'start', url: j.url, start: 0, background: true }));
       // если это видео открыто на текущей вкладке — пусть страница снова ждёт субтитры
       if (res?.ok !== false) {
@@ -299,12 +297,12 @@ async function refreshServer() {
   btn.hidden = !health?.ok;
   if (health?.ok) {
     pausedAll = health.data.paused_all;
-    el.textContent = pausedAll ? 'Распознавание на паузе' : `Сервер работает · ${health.data.model}`;
+    el.textContent = pausedAll ? T('pausedAll') : T('serverOk', { model: health.data.model });
     el.className = pausedAll ? 'status' : 'status ok';
-    btn.textContent = pausedAll ? '▶ Продолжить всё' : '⏸ Пауза всего';
+    btn.textContent = pausedAll ? T('resumeAll') : T('pauseAll');
     btn.classList.toggle('on', pausedAll);
   } else {
-    el.innerHTML = 'Сервер не запущен.<br>Запустите <code>server/start-server.bat</code>';
+    el.innerHTML = T('serverDown');
     el.className = 'status bad';
   }
   if (list?.ok) renderJobs(list.data.jobs);

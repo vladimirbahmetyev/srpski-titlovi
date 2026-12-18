@@ -18,7 +18,7 @@ mkdir -p "$RES/app/server" "$APP/Contents/MacOS"
 # --- исходники
 cp -R extension "$RES/app/extension"
 cp guide.html "$RES/app/"
-for f in server.py engines.py tray.py updater.py pyproject.toml uv.lock .python-version; do
+for f in server.py engines.py tray.py updater.py i18n.py pyproject.toml uv.lock .python-version; do
   cp "server/$f" "$RES/app/server/"
 done
 
@@ -63,13 +63,21 @@ mkdir -p "$DATA"
 export UV_PROJECT_ENVIRONMENT="$DATA/env"   # окружение вне .app: бандл остаётся неизменным
 export SRPSKI_APP_BUNDLE="$(cd "$RES/../.." && pwd)"
 LOG="$DATA/install.log"
+# язык сообщений — по первому языку системы: русский или английский
+if defaults read -g AppleLanguages 2>/dev/null | sed -n 2p | grep -Eqi '^[[:space:]]*"?ru'; then
+  MSG_INSTALL="Скачиваю Python и компоненты (~1 ГБ). Это займёт несколько минут."
+  MSG_FAIL="Не удалось установить компоненты. Проверьте интернет и запустите ещё раз.\n\nПодробности: ~/Library/Application Support/SrpskiTitlovi/install.log"
+else
+  MSG_INSTALL="Downloading Python and components (~1 GB). This takes a few minutes."
+  MSG_FAIL="Could not install the components. Check the internet connection and start the app again.\n\nDetails: ~/Library/Application Support/SrpskiTitlovi/install.log"
+fi
 
 if [ ! -x "$DATA/env/bin/python" ]; then
-  osascript -e 'display notification "Скачиваю Python и компоненты (~1 ГБ). Это займёт несколько минут." with title "Srpski titlovi"'
+  osascript -e "display notification \"$MSG_INSTALL\" with title \"Srpski titlovi\""
 fi
 # быстро, если всё уже стоит; после обновления программы доставит новое
 if ! "$RES/uv" sync --project "$RES/app/server" --frozen >>"$LOG" 2>&1; then
-  osascript -e 'display alert "Srpski titlovi" message "Не удалось установить компоненты. Проверьте интернет и запустите ещё раз.\n\nПодробности: ~/Library/Application Support/SrpskiTitlovi/install.log"'
+  osascript -e "display alert \"Srpski titlovi\" message \"$MSG_FAIL\""
   exit 1
 fi
 # Python — отдельным процессом, не exec: иначе он работает «под именем» .app, а его файл

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Srpski titlovi — connect to Chrome</title>
+<title>Srpski titlovi — connect to Chrome / подключение к Chrome</title>
 <style>
   :root { --blue: #1a5fb4; --red: #d62839; --bg: #f6f7f9; --card: #fff; --text: #1f2328; --muted: #5f6368; }
   @media (prefers-color-scheme: dark) {
@@ -38,7 +38,7 @@
 </style>
 </head>
 <body>
-<main>
+<main lang="en">
   <header>
     <img src="extension/icons/icon128.png" alt="">
     <h1>Srpski titlovi</h1>
@@ -59,7 +59,7 @@
     <li>
       <b>Click "Load unpacked"</b>
       and choose this folder (you can paste the path into the folder picker):
-      <div class="copy"><code id="extPath">…</code><button id="copyPath">Copy</button></div>
+      <div class="copy"><code class="ext-path">…</code><button class="copy-path">Copy</button></div>
     </li>
     <li>
       <b>Pin the icon</b>
@@ -67,7 +67,7 @@
     </li>
     <li>
       <b>Use it</b>
-      Open a video (for example, on YouTube), click the extension icon → "Выбрать плеер" (Pick player)
+      Open a video (for example, on YouTube), click the extension icon → "Pick player"
       and click the video. Or just press <kbd class="mod-key">Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> on the page.
       <p class="muted">The first subtitles appear in 10–30 seconds, then without delay.
         Finished subtitles are kept: they show up instantly when you watch the video again.</p>
@@ -79,12 +79,60 @@
     If Chrome warns about developer mode extensions on startup, that is expected: keep the extension.
   </div>
 </main>
+<main lang="ru" hidden>
+  <header>
+    <img src="extension/icons/icon128.png" alt="">
+    <h1>Srpski titlovi</h1>
+  </header>
+  <p class="lead">Сервер уже работает (значок в трее рядом с часами / в строке меню).
+    Осталось один раз подключить расширение к Google Chrome — это 2 минуты.</p>
+
+  <ol>
+    <li>
+      <b>Откройте страницу расширений Chrome</b>
+      Скопируйте адрес и вставьте его в адресную строку Chrome.
+      <div class="copy"><code>chrome://extensions</code><button data-copy="chrome://extensions">Скопировать</button></div>
+    </li>
+    <li>
+      <b>Включите «Режим разработчика»</b>
+      Переключатель в правом верхнем углу страницы.
+    </li>
+    <li>
+      <b>Нажмите «Загрузить распакованное расширение»</b>
+      и выберите эту папку (можно вставить путь в окно выбора папки):
+      <div class="copy"><code class="ext-path">…</code><button class="copy-path">Скопировать</button></div>
+    </li>
+    <li>
+      <b>Закрепите значок</b>
+      Нажмите на значок пазла 🧩 справа от адресной строки и на булавку рядом с «Srpski titlovi».
+    </li>
+    <li>
+      <b>Пользуйтесь</b>
+      Откройте видео (например, на YouTube), нажмите на значок расширения → «Выбрать плеер»
+      и кликните по видео. Или просто нажмите <kbd class="mod-key">Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> на странице.
+      <p class="muted">Первые субтитры появятся через 10–30 секунд, дальше — без задержки.
+        Готовые субтитры сохраняются: при повторном просмотре они появятся сразу.</p>
+    </li>
+  </ol>
+
+  <div class="note">
+    Открытые до установки вкладки нужно обновить (<kbd class="reload-key">F5</kbd>), чтобы расширение на них заработало.
+    Если Chrome при запуске предупредит о расширениях в режиме разработчика — это нормально, нажмите «Сохранить».
+  </div>
+</main>
 <script>
+  // язык страницы — по языку браузера: русский или английский
+  const lang = /^ru\b/i.test(navigator.language) ? 'ru' : 'en';
+  for (const m of document.querySelectorAll('main')) m.hidden = m.lang !== lang;
+  document.documentElement.lang = lang;
+  const COPY = { ru: ['Скопировать', 'Скопировано ✓'], en: ['Copy', 'Copied ✓'] }[lang];
+  document.title = lang === 'ru' ? 'Srpski titlovi — подключение к Chrome' : 'Srpski titlovi — connect to Chrome';
+
   // путь к папке extension рядом с этим файлом
   let p = decodeURIComponent(location.pathname).replace(/\/[^/]*$/, '/extension');
   if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1).replace(/\//g, '\\');  // Windows
-  document.getElementById('extPath').textContent = p;
-  document.getElementById('copyPath').dataset.copy = p;
+  for (const c of document.querySelectorAll('.ext-path')) c.textContent = p;
+  for (const b of document.querySelectorAll('.copy-path')) b.dataset.copy = p;
 
   // клавиши под Mac: Option (⌥) вместо Alt, ⌘R вместо F5
   if (/Mac/i.test(navigator.userAgentData?.platform || navigator.platform)) {
@@ -97,8 +145,8 @@
       try { await navigator.clipboard.writeText(b.dataset.copy); }
       catch { const r = document.createRange(); r.selectNode(b.previousElementSibling);
         getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); }
-      b.textContent = 'Copied ✓'; b.classList.add('done');
-      setTimeout(() => { b.textContent = 'Copy'; b.classList.remove('done'); }, 2000);
+      b.textContent = COPY[1]; b.classList.add('done');
+      setTimeout(() => { b.textContent = COPY[0]; b.classList.remove('done'); }, 2000);
     });
   }
 </script>

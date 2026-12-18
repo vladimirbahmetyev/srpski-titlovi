@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html>
 <head>
   <meta charset="UTF-8">
   <link rel="stylesheet" href="popup.css">
@@ -11,35 +11,36 @@
   </header>
 
   <div class="server-row">
-    <div id="server" class="status">Проверяю сервер…</div>
-    <button id="pauseAll" class="secondary pause-all" hidden>⏸ Пауза всего</button>
+    <div id="server" class="status" data-i18n="checkingServer"></div>
+    <button id="pauseAll" class="secondary pause-all" hidden data-i18n="pauseAll"></button>
   </div>
 
-  <button id="pick">Выбрать плеер</button>
-  <button id="stop" class="secondary" hidden>Выключить субтитры на вкладке</button>
-  <div id="tab" class="hint">Или Alt+Shift+S на странице</div>
+  <button id="pick" data-i18n="pickPlayer"></button>
+  <button id="stop" class="secondary" hidden data-i18n="stopOnTab"></button>
+  <div id="tab" class="hint"></div>
 
-  <h2>Видео</h2>
+  <h2 data-i18n="videos"></h2>
   <ul id="jobs" class="jobs"></ul>
   <details id="doneGroup" class="done-group" hidden>
-    <summary>Готовые <span id="doneCount" class="count"></span></summary>
+    <summary><span data-i18n="doneGroup"></span> <span id="doneCount" class="count"></span></summary>
     <ul id="doneJobs" class="jobs"></ul>
   </details>
-  <div id="jobsEmpty" class="hint" hidden>Пока ни одного видео</div>
+  <div id="jobsEmpty" class="hint" hidden data-i18n="noVideos"></div>
 
-  <h2>Настройки</h2>
-  <label class="row">Алфавит
+  <h2 data-i18n="settings"></h2>
+  <label class="row"><span data-i18n="alphabet"></span>
     <select id="script">
       <option value="latin">Latinica</option>
       <option value="cyrillic">Ћирилица</option>
-      <option value="original">Как распознал Whisper</option>
+      <option value="original" data-i18n="asWhisper"></option>
     </select>
   </label>
 
-  <label class="row">Размер текста
+  <label class="row"><span data-i18n="textSize"></span>
     <input id="fontSize" type="range" min="16" max="48" step="2">
   </label>
 
+  <script src="../i18n.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

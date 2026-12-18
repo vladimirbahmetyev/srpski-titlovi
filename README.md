@@ -40,7 +40,7 @@ it shows what is being recognized right now and opens the guide or the subtitles
 ## How to use
 
 1. Open a video (for example, on YouTube).
-2. Click the extension icon → **Выбрать плеер** (Pick player), or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>
+2. Click the extension icon → **Pick player**, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>
    (<kbd>⌥ Option</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> on a Mac), then click the video.
 3. Subtitles appear in 10–30 seconds. Recognition starts at the current position
    and follows you when you seek.
@@ -50,12 +50,12 @@ Subtitle text can be selected and copied: double-click selects a word, triple-cl
 If you pick a new video while another one is being recognized, the new one goes first and the
 previous one is paused; it resumes by itself once the new one is done. Closing the tab with a video
 also pauses its recognition (progress is kept); it continues when the video is opened again,
-or via **Продолжить** (Continue) in the extension window, then even without an open tab.
+or via **Continue** in the extension window, then even without an open tab.
 
 The extension window lists videos with their recognition progress. Each has buttons to stop / continue,
 **↻** to recognize the video again (if subtitles have gaps; it starts from where you are watching)
 and **✕** to delete its subtitles completely; both ask for confirmation. There you also choose the alphabet
-(Latin / Cyrillic) and the text size. **⏸ Пауза всего** (Pause all), or "Пауза распознавания" in the tray,
+(Latin / Cyrillic) and the text size. **⏸ Pause all**, or **Pause recognition** in the tray,
 pauses all recognition, e.g. while you play a game. Finished subtitles are kept: they show up
 instantly when you watch again, and unfinished recognition resumes after a restart where it stopped.
 
@@ -63,12 +63,15 @@ instantly when you watch again, and unfinished recognition resumes after a resta
 
 Once a day the app checks GitHub for a new version and, when nothing is being recognized,
 downloads and installs it silently (the installer is verified by SHA-256). In the tray menu:
-**Проверить и обновить** (Check and update: finds a new version and installs it right away) and the
-**Обновлять автоматически** (Update automatically) checkbox.
+**Check and update** (finds a new version and installs it right away) and the
+**Update automatically** checkbox.
 While an update is in progress the tray icon has a green dot and the menu shows the percentage; yellow means
 a new version is available, red means an error (the error text is in the icon tooltip, "retry" in the menu).
 The Chrome extension reloads itself when it sees a new version of the app.
-After an update you get a notification "Srpski titlovi обновлён до версии 0.4.10" (updated to version …).
+After an update you get a notification "Srpski titlovi updated to version 0.4.14".
+
+The interface (extension, tray, installer, guide) is in English or Russian, following the
+system language.
 
 **Not supported:** DRM sites (Netflix etc.) and live streams.
 

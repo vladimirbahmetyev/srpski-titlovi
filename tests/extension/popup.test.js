@@ -16,10 +16,11 @@ const JOBS = [
 ];
 
 // popup, у которого сервер отдаёт jobs (массив меняется на месте — как новый ответ сервера)
-function popup({ jobs = JOBS, handlers = {}, local, diskVersion } = {}) {
+function popup({ jobs = JOBS, handlers = {}, local, diskVersion, lang } = {}) {
   const state = { jobs: [...jobs] };
   const p = loadPopup({
     local,
+    lang,
     diskVersion,
     handlers: {
       health: () => ({ ok: true, data: { paused_all: false, model: 'large-v3', version: '0.0.0' } }),
@@ -233,4 +234,17 @@ test('версии совпадают — не перезагружаться', 
   await until(() => p.items().length, 'список');
   await tick(20);
   assert.equal(p.chrome.reloaded, undefined);
+});
+
+test('английский Chrome — интерфейс на английском', async (t) => {
+  const p = popup({ lang: 'en-US' });
+  t.after(p.dispose);
+  await until(() => p.item('paused1'), 'список видео');
+  assert.equal(p.document.documentElement.lang, 'en');
+  assert.equal(p.$('pick').textContent, 'Pick player');
+  assert.match(p.$('server').textContent, /^Server is running/);
+  assert.match(p.$('tab').textContent, /^Or .*\+Shift\+S on the page$/);
+  assert.match(p.item('done1').textContent, /Done/);
+  assert.equal(p.$('jobsEmpty').textContent, 'No videos yet');
+  assert.match(p.item('paused1').textContent, /Paused · tab closed/);
 });

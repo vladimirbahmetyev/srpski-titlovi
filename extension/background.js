@@ -9,7 +9,7 @@ async function call(path, body) {
     body: JSON.stringify(body),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { code: data.code });
   return data;
 }
 
@@ -53,6 +53,6 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!h) return false;
   Promise.resolve(h(msg, sender))
     .then((data) => reply({ ok: true, data }))
-    .catch((e) => reply({ ok: false, error: e.message || String(e) }));
+    .catch((e) => reply({ ok: false, error: e.message || String(e), ...(e.code && { code: e.code }) }));
   return true; // ответ асинхронный
 });

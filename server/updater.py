@@ -19,6 +19,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+from i18n import t
+
 MANIFEST_URL = os.environ.get(
     "SUBS_UPDATE_URL",
     "https://raw.githubusercontent.com/vladimirbahmetyev/srpski-titlovi/main/releases/latest.json",
@@ -101,24 +103,24 @@ class Updater:
     def menu_text(self):
         v = self.latest and self.latest.get("version")
         if self.state == "available" and not self.installed():
-            return f"Есть версия {v} — запуск из исходников, обновите через git"
+            return t("upd_from_source", v=v)
         if self.state == "downloading":
             pct = f" {round((self.progress or 0) * 100)}%" if self.progress is not None else ""
-            return f"Скачиваю обновление {v}…{pct}"
+            return t("upd_downloading", v=v, pct=pct)
         if self.state == "error":
-            return f"Ошибка обновления — повторить" if self.latest else "Ошибка проверки — повторить"
+            return t("upd_error_retry") if self.latest else t("check_error_retry")
         return {
-            "checking": "Проверяю обновления…",
-            "available": f"Обновить до {v}",
-            "installing": f"Устанавливаю {v}, программа перезапустится…",
-        }.get(self.state, "Проверить и обновить")
+            "checking": t("upd_checking"),
+            "available": t("upd_to", v=v),
+            "installing": t("upd_installing", v=v),
+        }.get(self.state, t("upd_check"))
 
     def status_line(self):
         """Строка для подсказки значка; None — когда сказать нечего."""
         if self.state in ("downloading", "installing", "available", "checking"):
             return self.menu_text()
         if self.state == "error":
-            return f"обновление: {self.error}"
+            return t("upd_status_error", e=self.error)
         return None
 
     def menu_action(self):
@@ -156,20 +158,19 @@ class Updater:
                 self.latest = entry
                 self.state = "available"
                 if (manual and not quiet_found) or (not manual and not self.auto):
-                    where = ("«Обновить» в меню значка" if self.installed()
-                             else "программа запущена из исходников — обновите через git pull")
-                    self.notify(f"Доступна версия {entry['version']} — {where}.")
+                    where = t("upd_where_menu") if self.installed() else t("upd_where_git")
+                    self.notify(t("upd_available", v=entry["version"], where=where))
             else:
                 self.state = "latest"
                 if manual:
-                    self.notify(f"У вас последняя версия ({self.current}).")
+                    self.notify(t("upd_latest", v=self.current))
         except Exception as e:
             self.state = "error"
             self.error = str(e)
             print(f"[update] проверка не удалась: {e}", flush=True)
             if manual:
-                hint = " Репозиторий приватный?" if "404" in str(e) else ""
-                self.notify(f"Не удалось проверить обновления: {e}.{hint}")
+                hint = t("upd_private_hint") if "404" in str(e) else ""
+                self.notify(t("upd_check_failed", e=e, hint=hint))
         self.refresh()
 
     # ------------------------------------------------------------ установка
@@ -178,8 +179,7 @@ class Updater:
         if not entry or self.state not in ("available", "error"):
             return
         if not self.installed():
-            self.notify("Обновление ставится только в установленную программу "
-                        "(сейчас она запущена из исходников).")
+            self.notify(t("upd_only_installed"))
             return
         self.state = "downloading"
         self.progress = 0.0 if entry.get("size") else None
@@ -200,12 +200,12 @@ class Updater:
                         self.progress = min(got / total, 1.0)
             if entry.get("sha256") and h.hexdigest() != entry["sha256"].lower():
                 dst.unlink(missing_ok=True)
-                raise ValueError("контрольная сумма не совпала — файл повреждён или подменён")
+                raise ValueError(t("upd_bad_checksum"))
             self.state = "installing"
             self.progress = None
             self.refresh()
             print(f"[update] ставлю {entry['version']} из {dst}", flush=True)
-            self.notify(f"Обновляюсь до {entry['version']}, программа перезапустится сама.")
+            self.notify(t("upd_installing_restart", v=entry["version"]))
             time.sleep(2)
             self._launch_installer(dst)
             self.quit_app()
@@ -214,7 +214,7 @@ class Updater:
             self.error = str(e)
             self.progress = None
             print(f"[update] не удалось обновиться: {e}", flush=True)
-            self.notify(f"Не удалось обновиться: {e}")
+            self.notify(t("upd_failed", e=e))
             self.refresh()
 
     def _launch_installer(self, path):

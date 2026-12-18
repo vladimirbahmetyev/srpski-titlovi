@@ -16,9 +16,10 @@ const segs = [
   { start: 2, end: 4, text: 'Kako ste' },
 ];
 
-function page(html, { poll } = {}) {
+function page(html, { poll, lang } = {}) {
   let polls = 0;
   const p = loadPage(html, {
+    lang,
     url: 'https://www.youtube.com/@Pojacalo',
     handlers: {
       picked: () => ({ ok: true, data: {} }),
@@ -122,4 +123,14 @@ test('Esc отменяет выбор плеера', async (t) => {
   assert.ok(p.document.querySelector('.sst-pick-hint'));
   p.window.dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Escape' }));
   assert.equal(p.document.querySelector('.sst-pick-hint'), null);
+});
+
+test('английский Chrome: подсказка и статус на английском; удалённое видео — по коду ошибки', async (t) => {
+  const p = page(PLAIN_PAGE, { lang: 'en', poll: () => ({ ok: false, error: 'deleted', code: 'deleted' }) });
+  t.after(p.dispose);
+  await p.chrome.deliver({ type: 'pick' });
+  assert.match(p.document.querySelector('.sst-pick-hint').textContent, /^Click a video for subtitles/);
+  p.video.dispatchEvent(new p.window.MouseEvent('click', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }));
+  await until(() => p.sent.some((m) => m.type === 'detach'), 'сессия закрыта после «deleted»');
+  assert.equal(p.overlay(), null);
 });

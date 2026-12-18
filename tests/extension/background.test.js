@@ -55,6 +55,12 @@ test('ошибка сервера передаётся отправителю т
     { ok: false, error: 'удалено' });
 });
 
+test('код ошибки сервера передаётся вместе с текстом (текст зависит от языка)', async () => {
+  const bg = loadBackground({ fetch: fakeFetch({ '/jobs/x': [410, { error: 'deleted', code: 'deleted' }] }).fetch });
+  assert.deepEqual(await bg.call({ type: 'poll', id: 'x', from: 0, script: 'latin' }),
+    { ok: false, error: 'deleted', code: 'deleted' });
+});
+
 test('сервер не запущен — ошибка, а не зависание', async () => {
   const bg = loadBackground({ fetch: async () => { throw new TypeError('Failed to fetch'); } });
   assert.deepEqual(await bg.call({ type: 'list' }), { ok: false, error: 'Failed to fetch' });

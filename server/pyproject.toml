@@ -1,6 +1,6 @@
 [project]
 name = "srpski-titlovi-server"
-version = "0.4.13"
+version = "0.4.14"
 description = "Локальный сервер субтитров: yt-dlp + Whisper"
 requires-python = ">=3.12,<3.13"
 dependencies = [

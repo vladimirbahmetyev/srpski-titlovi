@@ -48,6 +48,7 @@ import pystray  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 
 import updater  # noqa: E402
+from i18n import t  # noqa: E402
 
 
 # ---------------------------------------------------------------- автозапуск
@@ -172,20 +173,20 @@ def open_guide(*_):
 def status_text():
     st = server.model_state["state"]
     if st == "loading":
-        return "Загружаю модель… (в первый раз скачивается ~3 ГБ)"
+        return t("loading_model")
     if st == "error":
-        return "Ошибка модели — см. server.log"
+        return t("model_error")
     if server.paused_all:
-        return "Распознавание на паузе"
+        return t("paused_all")
     with server.jobs_lock:
         active = [j for j in server.jobs.values() if j.status in ("downloading", "transcribing")]
         queued = sum(1 for j in server.jobs.values() if j.status in ("queued", "paused"))
     if not active:
-        return "Готов к работе" + (f" · в очереди {queued}" if queued else "")
+        return t("ready") + (t("queued_n", n=queued) if queued else "")
     j = active[0]
     title = (j.title or j.id)[:40]
-    what = "скачиваю" if j.status == "downloading" else f"распознаю {round(j.progress() * 100)}%"
-    return f"{what}: {title}" + (f" (+{queued} в очереди)" if queued else "")
+    what = t("downloading") if j.status == "downloading" else t("transcribing_pct", pct=round(j.progress() * 100))
+    return f"{what}: {title}" + (t("plus_queued", n=queued) if queued else "")
 
 
 def main():
@@ -245,22 +246,22 @@ def main():
         pystray.MenuItem(lambda item: status_text(), None, enabled=False),
         pystray.MenuItem(lambda item: f"{server.MODEL_NAME.split('/')[-1]} · {server.DEVICE_INFO}",
                          None, enabled=False),
-        pystray.MenuItem(lambda item: f"Версия {server.VERSION}", None, enabled=False),
-        pystray.MenuItem("Пауза распознавания", lambda *_: server.set_paused_all(not server.paused_all),
+        pystray.MenuItem(lambda item: t("version", v=server.VERSION), None, enabled=False),
+        pystray.MenuItem(t("pause_recognition"), lambda *_: server.set_paused_all(not server.paused_all),
                          checked=lambda item: server.paused_all),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Как подключить расширение к Chrome", open_guide, default=True),
-        pystray.MenuItem("Открыть папку расширения", lambda *_: open_path(PUBLIC / "extension")),
-        pystray.MenuItem("Открыть папку с субтитрами", lambda *_: open_path(server.CACHE)),
+        pystray.MenuItem(t("how_to_connect"), open_guide, default=True),
+        pystray.MenuItem(t("open_ext_folder"), lambda *_: open_path(PUBLIC / "extension")),
+        pystray.MenuItem(t("open_subs_folder"), lambda *_: open_path(server.CACHE)),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Запускать при входе в систему", toggle_autostart,
+        pystray.MenuItem(t("autostart"), toggle_autostart,
                          checked=lambda item: autostart_enabled()),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(lambda item: upd.menu_text(), lambda *_: upd.menu_action()),
-        pystray.MenuItem("Обновлять автоматически", lambda *_: upd.set_auto(not upd.auto),
+        pystray.MenuItem(t("auto_update"), lambda *_: upd.set_auto(not upd.auto),
                          checked=lambda item: upd.auto),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Выход", quit_app),
+        pystray.MenuItem(t("quit"), quit_app),
     )
     icon = pystray.Icon(APP_NAME, image, "Srpski titlovi", menu)
 
@@ -300,10 +301,10 @@ def main():
         prev = upd.updated_from()
         if not first_run_flag.exists():
             first_run_flag.touch()
-            notify("Сервер субтитров запущен. Осталось подключить расширение к Chrome.")
+            notify(t("started"))
             open_guide()
         elif prev or "--just-updated" in sys.argv:  # флаг передаёт установщик после тихого обновления
-            notify(f"Srpski titlovi обновлён до версии {server.VERSION}")
+            notify(t("updated_to", v=server.VERSION))
 
     if sys.platform == "darwin":
         # только значок в строке меню, без иконки в Dock

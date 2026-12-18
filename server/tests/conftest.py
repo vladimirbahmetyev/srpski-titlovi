@@ -31,6 +31,7 @@ DATA = Path(tempfile.mkdtemp(prefix="srpski-test-"))
 os.environ["SUBS_DATA"] = str(DATA)
 os.environ["SUBS_PORT"] = os.environ.get("SUBS_TEST_PORT") or str(_free_port())  # e2e задаёт 8765
 os.environ.setdefault("WHISPER_ENGINE", "cpu")  # не трогаем CUDA при импорте
+os.environ["SRPSKI_LANG"] = "ru"  # тексты ошибок в тестах — русские, независимо от системы
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import numpy as np  # noqa: E402

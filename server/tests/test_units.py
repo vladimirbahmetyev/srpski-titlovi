@@ -161,3 +161,22 @@ def test_drop_from_stretched_word_keeps_normal_and_chunk_start():
     assert server.drop_from_stretched_word(at_start) == (at_start, None)
     no_words = SimpleNamespace(start=0, end=30, text=" a", words=None, no_speech_prob=0, avg_logprob=0)
     assert server.drop_from_stretched_word(no_words) == (no_words, None)
+
+
+# ---------------------------------------------------------------- язык интерфейса
+
+def test_i18n_both_languages_have_same_keys_and_placeholders():
+    import re
+    import i18n
+    for key, langs in i18n.STRINGS.items():
+        assert set(langs) == {"ru", "en"}, key
+        ph = {lang: sorted(re.findall(r"\{(\w+)\}", s)) for lang, s in langs.items()}
+        assert ph["ru"] == ph["en"], key
+
+
+def test_i18n_english(monkeypatch):
+    import i18n
+    monkeypatch.setattr(i18n, "LANG", "en")
+    assert i18n.t("updated_to", v="1.2.3") == "Srpski titlovi updated to version 1.2.3"
+    monkeypatch.setattr(i18n, "LANG", "ru")
+    assert i18n.t("updated_to", v="1.2.3") == "Srpski titlovi обновлён до версии 1.2.3"

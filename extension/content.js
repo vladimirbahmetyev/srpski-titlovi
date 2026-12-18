@@ -5,8 +5,6 @@
 
   const isTop = window === window.top;
   const POLL_MS = 1500;
-  const IS_MAC = /Mac/i.test(navigator.userAgentData?.platform || navigator.platform);
-  const RELOAD_KEY = IS_MAC ? '⌘R' : 'F5';  // обновить страницу
   const settings = { script: 'latin', fontSize: 28 };
 
   chrome.storage.sync.get(settings, (s) => Object.assign(settings, s));
@@ -24,17 +22,17 @@
   // повторяем; ответ сервера с ошибкой — не повторяем.
   async function send(msg, tries = 3) {
     for (let i = 0; ; i++) {
-      if (contextGone()) throw new LinkError(`Расширение перезагружено — обновите страницу (${RELOAD_KEY})`);
+      if (contextGone()) throw new LinkError(T('extReloaded', { key: KEYS.reload }));
       let r;
       try {
         r = await chrome.runtime.sendMessage(msg);
       } catch (e) {
-        if (contextGone()) throw new LinkError(`Расширение перезагружено — обновите страницу (${RELOAD_KEY})`);
+        if (contextGone()) throw new LinkError(T('extReloaded', { key: KEYS.reload }));
         if (i + 1 >= tries) throw new LinkError(e.message || String(e));
         await new Promise((res) => setTimeout(res, 500 * (i + 1)));
         continue;
       }
-      if (!r?.ok) throw new Error(r?.error || 'нет ответа от расширения');
+      if (!r?.ok) throw Object.assign(new Error(r?.error || T('noAnswer')), { code: r?.code });
       return r.data;
     }
   }
@@ -60,7 +58,7 @@
     box.hidden = true;
     const hint = document.createElement('div');
     hint.className = 'sst-pick-hint';
-    hint.textContent = 'Кликните по видео для субтитров · Esc — отмена';
+    hint.textContent = T('pickOnPage');
     document.documentElement.append(box, hint);
 
     let hovered = null;
@@ -170,7 +168,7 @@
       this.pollErrors = 0;
       this.shownCue = null;
       this.cueEl.textContent = '';
-      this.setBadge('Связываюсь с сервером…');
+      this.setBadge(T('connecting'));
       clearTimeout(this.timer);
       const url = this.url;
       try {
@@ -214,9 +212,9 @@
       } catch (e) {
         if (!this.alive || id !== this.jobId) return;
         // субтитры удалили из окна расширения — убрать с видео и больше не запрашивать
-        if (/удалено/.test(e.message)) return stopSession();
+        if (e.code === 'deleted' || /^(удалено|deleted)$/.test(e.message)) return stopSession();
         // сервер перезапустили и он забыл задачу — поставить заново
-        if (/нет такой задачи/.test(e.message)) return this.begin();
+        if (e.code === 'no_job' || /^(нет такой задачи|no such job)$/.test(e.message)) return this.begin();
         // временный сбой (сервер перезапускается, service worker уснул) — пробуем ещё
         const retry = !contextGone() && ++this.pollErrors <= 20;
         this.fail(e, retry);
@@ -305,16 +303,16 @@
       if (this.status === 'error') return; // текст ошибки уже показан
       if (this.status === 'done') return this.setBadge('');
       if (this.status === 'stopped') {
-        return this.setBadge(`Распознавание остановлено (${Math.round((this.progress || 0) * 100)}%)`);
+        return this.setBadge(T('stoppedPct', { pct: Math.round((this.progress || 0) * 100) }));
       }
-      if (this.status === 'starting') return this.setBadge('Связываюсь с сервером…');
-      if (this.status === 'downloading') return this.setBadge('Скачиваю аудио…');
+      if (this.status === 'starting') return this.setBadge(T('connecting'));
+      if (this.status === 'downloading') return this.setBadge(T('downloadingAudio'));
       const pct = Math.round((this.progress || 0) * 100);
-      if (this.reason === 'all') return this.setBadge(`Распознавание на паузе (${pct}%) — продолжить в окне расширения`);
-      if (this.status === 'queued') return this.setBadge('Жду, пока распознается другое видео…');
-      if (this.status === 'paused') return this.setBadge(`На паузе (${pct}%): распознаётся видео, выбранное позже`);
+      if (this.reason === 'all') return this.setBadge(T('pausedAllPct', { pct }));
+      if (this.status === 'queued') return this.setBadge(T('waitingOther'));
+      if (this.status === 'paused') return this.setBadge(T('pausedLaterPct', { pct }));
       // пока нет ни одного субтитра — показываем крупно, потом маленьким значком в углу
-      this.setBadge(`Распознаю… ${pct}%`, this.cues.length === 0);
+      this.setBadge(T('recognizingPct', { pct }), this.cues.length === 0);
     }
 
     setBadge(text, loud = false) {
@@ -326,9 +324,9 @@
     fail(e, retrying = false) {
       const msg = String(e.message || e);
       const offline = /Failed to fetch|NetworkError/i.test(msg);
-      let text = offline ? 'Сервер субтитров не запущен (server/start-server.bat)'
-        : e instanceof LinkError ? msg : 'Ошибка: ' + msg;
-      if (retrying) text += ' · пробую снова…';
+      let text = offline ? T('serverOffline')
+        : e instanceof LinkError ? msg : T('errorPrefix', { e: msg });
+      if (retrying) text += T('retrying');
       else this.status = 'error';
       this.setBadge(text, true);
     }

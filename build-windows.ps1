@@ -12,7 +12,7 @@ New-Item -ItemType Directory -Force "$stage\server" | Out-Null
 # что кладём в установщик
 Copy-Item (Join-Path $root 'extension') "$stage\extension" -Recurse
 Copy-Item (Join-Path $root 'guide.html') $stage
-foreach ($f in 'server.py', 'engines.py', 'tray.py', 'updater.py', 'pyproject.toml', 'uv.lock', '.python-version') {
+foreach ($f in 'server.py', 'engines.py', 'tray.py', 'updater.py', 'i18n.py', 'pyproject.toml', 'uv.lock', '.python-version') {
   Copy-Item (Join-Path $root "server\$f") "$stage\server\$f"
 }
 

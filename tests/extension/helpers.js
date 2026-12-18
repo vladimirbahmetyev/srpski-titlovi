@@ -22,7 +22,8 @@ async function until(cond, what = 'условие', timeout = 2000) {
 }
 
 // chrome.* с записью сообщений. handlers[type](msg) -> ответ background ({ok, data} / {ok:false, error}).
-function fakeChrome({ handlers = {}, local = {}, sync = {} } = {}) {
+// lang — язык Chrome (chrome.i18n.getUILanguage): тексты в тестах по умолчанию русские
+function fakeChrome({ handlers = {}, local = {}, sync = {}, lang = 'ru' } = {}) {
   const sent = [];       // сообщения в background (runtime.sendMessage)
   const toTab = [];      // сообщения во вкладку (tabs.sendMessage)
   const listeners = [];  // runtime.onMessage
@@ -36,6 +37,7 @@ function fakeChrome({ handlers = {}, local = {}, sync = {} } = {}) {
     set(obj, cb) { Object.assign(storage[name], obj); cb?.(); return Promise.resolve(); },
   });
   const chrome = {
+    i18n: { getUILanguage: () => lang },
     runtime: {
       id: 'test-extension',
       sendMessage(msg) {
@@ -74,7 +76,8 @@ function fakeChrome({ handlers = {}, local = {}, sync = {} } = {}) {
 // Окно расширения (popup) в jsdom.
 function loadPopup(opts = {}) {
   const fake = fakeChrome(opts);
-  const dom = new JSDOM(read('popup/popup.html'), { runScripts: 'outside-only', pretendToBeVisual: true });
+  const dom = new JSDOM(read('popup/popup.html'), { runScripts: 'outside-only', pretendToBeVisual: true,
+                                                    url: 'chrome-extension://test-extension/popup/popup.html' });
   const { window } = dom;
   window.chrome = fake.chrome;
   // файлы расширения «с диска» (popup сверяет версию manifest.json)
@@ -86,6 +89,7 @@ function loadPopup(opts = {}) {
   };
   const closeWindow = window.close.bind(window);
   window.close = () => {};          // popup закрывает себя после «Выбрать плеер»
+  window.eval(read('i18n.js'));
   window.eval(read('popup/popup.js'));
   return { ...fake, window, document: window.document, $: (id) => window.document.getElementById(id),
            dispose: async () => { fake.chrome.closed = true; await tick(30); closeWindow(); } };
@@ -104,6 +108,7 @@ function loadPage(html, opts = {}) {
   for (const v of window.document.querySelectorAll('video')) {
     v.getBoundingClientRect = () => ({ left: 0, top: 0, right: 640, bottom: 360, width: 640, height: 360 });
   }
+  window.eval(read('i18n.js'));
   window.eval(read('content.js'));
   return { ...fake, window, document: window.document, dispose: () => dom.window.close() };
 }

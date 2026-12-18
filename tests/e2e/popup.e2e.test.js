@@ -45,7 +45,8 @@ test.before(async () => {
   context = await chromium.launchPersistentContext('', {
     channel: 'chromium',          // в обычном Chrome загрузка расширения из папки флагом отключена
     headless: true,
-    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+    locale: 'ru-RU',  // тексты интерфейса в тестах — русские
+    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, '--lang=ru'],
   });
   let [sw] = context.serviceWorkers();
   sw ??= await context.waitForEvent('serviceworker');
