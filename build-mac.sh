@@ -5,12 +5,15 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$(pwd)"
 VERSION=$(python3 -c "import json; print(json.load(open('extension/manifest.json'))['version'])")
-BUILD="$ROOT/build/mac"
+# промежуточная сборка во временной папке: если проект лежит в синхронизируемой iCloud папке
+# (Desktop/Documents), File Provider вешает на .app xattr FinderInfo и ломает подпись
+BUILD="$(mktemp -d -t srpski-build)"
+trap 'rm -rf "$BUILD"' EXIT
 APP="$BUILD/stage/Srpski titlovi.app"
 RES="$APP/Contents/Resources"
 
 echo "Сборка Srpski titlovi $VERSION для Mac"
-rm -rf "$BUILD" && mkdir -p "$RES/app/server" "$APP/Contents/MacOS"
+mkdir -p "$RES/app/server" "$APP/Contents/MacOS"
 
 # --- исходники
 cp -R extension "$RES/app/extension"
@@ -74,7 +77,10 @@ EOF
 chmod +x "$APP/Contents/MacOS/SrpskiTitlovi"
 
 # подпись «для себя» (без Apple Developer): без неё на Apple Silicon не запустится вовсе
+# сначала снимаем xattr (FinderInfo, provenance и т.п.): с ними codesign отказывается подписывать
+xattr -cr "$APP"
 codesign --force --deep -s - "$APP"
+codesign --verify --deep --strict "$APP"
 
 # --- .dmg: программа + ярлык на «Программы» для перетаскивания
 ln -s /Applications "$BUILD/stage/Applications"
