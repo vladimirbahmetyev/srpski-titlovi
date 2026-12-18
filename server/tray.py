@@ -87,6 +87,30 @@ else:
         pass
 
 
+# ---------------------------------------------------------------- главный поток (Mac)
+
+def _safe(fn, *args):
+    try:
+        fn(*args)
+    except Exception as e:
+        print(f"[tray] {getattr(fn, '__name__', fn)}: {e}", flush=True)
+
+
+if sys.platform == "darwin":
+    from PyObjCTools import AppHelper
+
+    def ui(fn, *args):
+        """Значок, меню и уведомления трогаем только из главного потока.
+
+        AppKit (macOS 27) иначе роняет процесс SIGTRAP в NSStatusItem.setMenu, а pystray
+        зовёт setup, а мы — обновления статуса и меню, из фоновых потоков.
+        """
+        AppHelper.callAfter(_safe, fn, *args)
+else:
+    def ui(fn, *args):
+        _safe(fn, *args)
+
+
 # ---------------------------------------------------------------- действия меню
 
 def open_path(path):
@@ -167,15 +191,12 @@ def main():
         set_autostart(not autostart_enabled())
 
     def quit_app(icon, item):
-        icon.stop()
+        ui(icon.stop)
         httpd.shutdown()
         os._exit(0)  # фоновые потоки (распознавание) не ждём: прогресс уже на диске
 
     def notify(text):
-        try:
-            icon.notify(text, "Srpski titlovi")
-        except Exception:
-            pass
+        ui(icon.notify, text, "Srpski titlovi")
 
     def is_busy():
         with server.jobs_lock:
@@ -184,13 +205,13 @@ def main():
     upd = updater.Updater(
         ROOT, server.DATA, server.VERSION,
         notify=notify,
-        refresh=lambda: icon.update_menu(),
+        refresh=lambda: ui(icon.update_menu),
         is_busy=is_busy,
         quit_app=lambda: quit_app(icon, None),
     )
 
     def remote_shutdown():
-        icon.stop()
+        ui(icon.stop)
         httpd.shutdown()
         os._exit(0)
 
@@ -229,6 +250,11 @@ def main():
     badges = {"downloading": with_badge("#2ec27e"), "installing": with_badge("#2ec27e"),
               "available": with_badge("#f6d32d"), "error": with_badge("#e01b24")}
 
+    def apply_status(title, im):
+        icon.title = title
+        icon.icon = im
+        icon.update_menu()
+
     def status_updater():
         last = None
         while True:
@@ -239,26 +265,17 @@ def main():
             key = (text, extra, badge)
             if key != last:
                 title = f"Srpski titlovi — {text}" + (f"\n{extra}" if extra else "")
-                icon.title = title[:127]
-                icon.icon = badges[badge] if badge else image
-                try:
-                    icon.update_menu()
-                except Exception:
-                    pass
+                ui(apply_status, title[:127], badges[badge] if badge else image)
                 last = key
             time.sleep(1)
 
     def on_ready(icon):
-        icon.visible = True
+        ui(setattr, icon, "visible", True)
         threading.Thread(target=status_updater, daemon=True).start()
         upd.start()
         if not first_run_flag.exists():
             first_run_flag.touch()
-            try:
-                icon.notify("Сервер субтитров запущен. Осталось подключить расширение к Chrome.",
-                            "Srpski titlovi")
-            except Exception:
-                pass
+            notify("Сервер субтитров запущен. Осталось подключить расширение к Chrome.")
             open_guide()
 
     if sys.platform == "darwin":
