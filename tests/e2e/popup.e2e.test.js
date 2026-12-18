@@ -27,7 +27,8 @@ async function startServer() {
   const busy = await fetch(SERVER + '/health').then(() => true, () => false);
   if (busy) throw new Error('Порт 8765 занят: остановите сервер субтитров (трей → Выход) и запустите снова');
   srv = spawn('uv', ['run', '--with', 'pytest', 'python', 'tests/e2e_server.py', '8765'],
-    { cwd: path.join(ROOT, 'server'), stdio: ['ignore', 'pipe', 'inherit'] });
+    { cwd: path.join(ROOT, 'server'), stdio: ['ignore', 'pipe', 'inherit'],
+      env: { ...process.env, PYTHONUTF8: '1' } });  // русский вывод: консоль Windows бывает в cp1252
   dataDir = await new Promise((resolve, reject) => {
     let out = '';
     srv.stdout.on('data', (b) => {

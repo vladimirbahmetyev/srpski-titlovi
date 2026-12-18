@@ -15,6 +15,10 @@ on:
       - build-mac.sh
       - build-windows.ps1
       - .github/workflows/release.yml
+      - .github/workflows/tests.yml
+      - tests/**
+      - package.json
+      - package-lock.json
   workflow_dispatch:
     inputs:
       force:
