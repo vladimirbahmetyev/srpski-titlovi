@@ -40,7 +40,7 @@
 ## Как пользоваться
 
 1. Откройте видео (например, на YouTube).
-2. Нажмите на значок расширения → **Выбрать плеер** (или <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>) и кликните по видео.
+2. Нажмите на значок расширения → **Выбрать плеер** (или <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, на Mac — <kbd>⌥ Option</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>) и кликните по видео.
 3. Через 10–30 секунд появятся субтитры. Распознавание начинается с текущего места,
    при перемотке переключается на новое место.
 
@@ -95,6 +95,14 @@ uv run tray.py            # или uv run server.py — без значка, в�
 Переопределить выбор модели: `WHISPER_ENGINE=mlx|cuda|cpu`, `WHISPER_MODEL=<модель>`.
 
 ### Выпуск установщиков
+
+**Автоматически (GitHub Actions).** Поднимите `version` в `extension/manifest.json` и запушьте в `main` —
+workflow [`release.yml`](.github/workflows/release.yml) соберёт оба установщика на runner'ах
+GitHub (macOS на Apple Silicon и Windows) и сам закоммитит их в `releases/` вместе с
+`latest.json` и версией в README. Если версия не менялась, ничего не собирается.
+Пересобрать вручную: Actions → Release → Run workflow (`force`, выбор платформы).
+
+**Вручную**, на своей машине:
 
 Скрипты собирают установщик из закоммиченного кода, кладут его в [`releases/`](releases/),
 обновляют версию в таблице «Скачать» и `releases/latest.json` (по нему программа узнаёт

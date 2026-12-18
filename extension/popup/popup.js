@@ -9,6 +9,11 @@ chrome.storage.sync.get(defaults, (s) => {
 $('script').addEventListener('change', (e) => chrome.storage.sync.set({ script: e.target.value }));
 $('fontSize').addEventListener('input', (e) => chrome.storage.sync.set({ fontSize: +e.target.value }));
 
+// на Mac вместо Alt — Option (⌥): обработчик в content.js ловит оба
+const IS_MAC = /Mac/i.test(navigator.userAgentData?.platform || navigator.platform);
+const PICK_HINT = `Или ${IS_MAC ? '⌥ Option' : 'Alt'}+Shift+S на странице`;
+$('tab').textContent = PICK_HINT;
+
 const ask = (msg) => chrome.runtime.sendMessage(msg).catch((e) => ({ ok: false, error: e.message }));
 
 // --- вкладка
@@ -34,7 +39,7 @@ async function refreshTab() {
   }
   currentJobId = null;
   $('stop').hidden = true;
-  $('tab').textContent = 'Или Alt+Shift+S на странице';
+  $('tab').textContent = PICK_HINT;
 }
 
 $('pick').addEventListener('click', async () => {

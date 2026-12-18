@@ -342,7 +342,7 @@
   // вкладку закрывают или уходят со страницы — распознавание этого видео на паузу
   window.addEventListener('pagehide', () => session?.detach());
 
-  // ------------------------------------------------------------ Alt+Shift+S — выбрать плеер
+  // ------------------------------------------------------------ Alt+Shift+S (на Mac ⌥ Option+Shift+S) — выбрать плеер
 
   window.addEventListener('keydown', (e) => {
     if (e.altKey && e.shiftKey && e.code === 'KeyS') {

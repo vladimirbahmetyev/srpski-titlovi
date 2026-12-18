@@ -68,7 +68,7 @@
     <li>
       <b>Пользуйтесь</b>
       Откройте видео (например, на YouTube), нажмите на значок расширения → «Выбрать плеер»
-      и кликните по видео. Или просто нажмите <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> на странице.
+      и кликните по видео. Или просто нажмите <kbd class="mod-key">Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> на странице.
       <p class="muted">Первые субтитры появятся через 10–30 секунд, дальше — без задержки.
         Готовые субтитры сохраняются: при повторном просмотре они появятся сразу.</p>
     </li>
@@ -85,6 +85,10 @@
   if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1).replace(/\//g, '\\');  // Windows
   document.getElementById('extPath').textContent = p;
   document.getElementById('copyPath').dataset.copy = p;
+
+  // на Mac вместо Alt — Option (⌥)
+  if (/Mac/i.test(navigator.userAgentData?.platform || navigator.platform))
+    for (const k of document.querySelectorAll('.mod-key')) k.textContent = '⌥ Option';
 
   for (const b of document.querySelectorAll('button[data-copy]')) {
     b.addEventListener('click', async () => {
