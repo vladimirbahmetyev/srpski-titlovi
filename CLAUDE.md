@@ -46,6 +46,7 @@ Co-Authored-By: ...
 
 - English; concise and factual, written for a user first and a contributor second.
   Order: what it is, Download, Install, Usage, How it works, Development.
+  Testing and release steps live in CONTRIBUTING.md, not in the README.
 - No marketing words, no emoji, no restating the obvious. Prefer a short list or table to prose.
 - Name buttons by their English UI label in bold: **Pick player**.
 - Keep the `<!--win-->` / `<!--mac-->` markers in the Download table: the release automation
