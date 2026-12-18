@@ -46,6 +46,17 @@
   text-align: center;
   text-shadow: 0 1px 2px #000;
   white-space: pre-line;
+  /* текст можно выделять и копировать (двойной клик — слово, тройной — строка) */
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
+.sst-cue::selection {
+  background: rgba(255, 204, 0, 0.55);
+  color: #000;
+  text-shadow: none;
 }
 
 .sst-badge {

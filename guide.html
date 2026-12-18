@@ -75,7 +75,7 @@
   </ol>
 
   <div class="note">
-    Открытые до установки вкладки нужно обновить (<kbd>F5</kbd>), чтобы расширение на них заработало.
+    Открытые до установки вкладки нужно обновить (<kbd class="reload-key">F5</kbd>), чтобы расширение на них заработало.
     Если Chrome при запуске предупредит о расширениях в режиме разработчика — это нормально, нажмите «Сохранить».
   </div>
 </main>
@@ -86,9 +86,11 @@
   document.getElementById('extPath').textContent = p;
   document.getElementById('copyPath').dataset.copy = p;
 
-  // на Mac вместо Alt — Option (⌥)
-  if (/Mac/i.test(navigator.userAgentData?.platform || navigator.platform))
+  // клавиши под Mac: Option (⌥) вместо Alt, ⌘R вместо F5
+  if (/Mac/i.test(navigator.userAgentData?.platform || navigator.platform)) {
     for (const k of document.querySelectorAll('.mod-key')) k.textContent = '⌥ Option';
+    for (const k of document.querySelectorAll('.reload-key')) k.textContent = '⌘R';
+  }
 
   for (const b of document.querySelectorAll('button[data-copy]')) {
     b.addEventListener('click', async () => {

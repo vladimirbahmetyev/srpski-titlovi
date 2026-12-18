@@ -309,8 +309,8 @@ def load_saved(job):
     return complete
 
 
-def quick_job_id(url):
-    """id для YouTube без похода в сеть (для готовых видео — мгновенный ответ)."""
+def youtube_id(url):
+    """id видео YouTube из адреса без похода в сеть (watch?v=, youtu.be, shorts, embed, live)."""
     u = urlparse(url)
     host = (u.hostname or "").lower()
     vid = None
@@ -320,7 +320,23 @@ def quick_job_id(url):
         vid = vid or (m and m.group(1))
     elif host == "youtu.be":
         vid = u.path.strip("/").split("/")[0] or None
+    return vid or None
+
+
+def quick_job_id(url):
+    """id задачи для YouTube без похода в сеть (для готовых видео — мгновенный ответ)."""
+    vid = youtube_id(url)
     return f"youtube-{vid.lower()}" if vid else None
+
+
+def canonical_url(url):
+    """Адрес YouTube -> watch?v=ID, без &list=, &index=, &t= и т.п.
+
+    Иначе видео, открытое из плейлиста, yt-dlp (с noplaylist и extract_flat) отдаёт
+    ссылкой на видео (_type "url"), и оно ошибочно отвергается как плейлист.
+    """
+    vid = youtube_id(url)
+    return f"https://www.youtube.com/watch?v={vid}" if vid else url
 
 
 def resume_unfinished():
@@ -374,6 +390,7 @@ def list_jobs(limit=30):
 
 
 def submit(url, start, background=False):
+    url = canonical_url(url)
     start = max(0.0, float(start or 0))
     qid0 = quick_job_id(url)
     if qid0:

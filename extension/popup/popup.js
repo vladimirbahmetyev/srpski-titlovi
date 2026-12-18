@@ -9,9 +9,10 @@ chrome.storage.sync.get(defaults, (s) => {
 $('script').addEventListener('change', (e) => chrome.storage.sync.set({ script: e.target.value }));
 $('fontSize').addEventListener('input', (e) => chrome.storage.sync.set({ fontSize: +e.target.value }));
 
-// на Mac вместо Alt — Option (⌥): обработчик в content.js ловит оба
+// подсказки с клавишами под систему: на Mac Option (⌥) вместо Alt (обработчик в content.js ловит оба), ⌘R вместо F5
 const IS_MAC = /Mac/i.test(navigator.userAgentData?.platform || navigator.platform);
 const PICK_HINT = `Или ${IS_MAC ? '⌥ Option' : 'Alt'}+Shift+S на странице`;
+const RELOAD_KEY = IS_MAC ? '⌘R' : 'F5';  // обновить страницу
 $('tab').textContent = PICK_HINT;
 
 const ask = (msg) => chrome.runtime.sendMessage(msg).catch((e) => ({ ok: false, error: e.message }));
@@ -49,7 +50,7 @@ $('pick').addEventListener('click', async () => {
     await chrome.tabs.sendMessage(tab.id, { type: 'pick' });
     window.close();
   } catch {
-    $('tab').textContent = 'Обновите страницу (F5) — расширение было загружено или перезагружено после её открытия.';
+    $('tab').textContent = `Обновите страницу (${RELOAD_KEY}) — расширение было загружено или перезагружено после её открытия.`;
   }
 });
 

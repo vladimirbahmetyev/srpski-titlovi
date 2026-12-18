@@ -5,6 +5,8 @@
 
   const isTop = window === window.top;
   const POLL_MS = 1500;
+  const IS_MAC = /Mac/i.test(navigator.userAgentData?.platform || navigator.platform);
+  const RELOAD_KEY = IS_MAC ? '⌘R' : 'F5';  // обновить страницу
   const settings = { script: 'latin', fontSize: 28 };
 
   chrome.storage.sync.get(settings, (s) => Object.assign(settings, s));
@@ -22,12 +24,12 @@
   // повторяем; ответ сервера с ошибкой — не повторяем.
   async function send(msg, tries = 3) {
     for (let i = 0; ; i++) {
-      if (contextGone()) throw new LinkError('Расширение перезагружено — обновите страницу (F5)');
+      if (contextGone()) throw new LinkError(`Расширение перезагружено — обновите страницу (${RELOAD_KEY})`);
       let r;
       try {
         r = await chrome.runtime.sendMessage(msg);
       } catch (e) {
-        if (contextGone()) throw new LinkError('Расширение перезагружено — обновите страницу (F5)');
+        if (contextGone()) throw new LinkError(`Расширение перезагружено — обновите страницу (${RELOAD_KEY})`);
         if (i + 1 >= tries) throw new LinkError(e.message || String(e));
         await new Promise((res) => setTimeout(res, 500 * (i + 1)));
         continue;
@@ -136,6 +138,17 @@
       this.badge = document.createElement('div');
       this.badge.className = 'sst-badge';
       this.root.append(this.cueEl, this.badge);
+
+      // Выделение текста субтитров: клики по строке не должны доходить до плеера
+      // (в полноэкранном режиме оверлей внутри плеера: клик — пауза, двойной — выход из полного экрана)
+      this.selecting = false;
+      const own = (e) => e.stopPropagation();
+      for (const t of ['click', 'dblclick', 'mouseup', 'pointerup', 'contextmenu']) this.cueEl.addEventListener(t, own);
+      for (const t of ['mousedown', 'pointerdown']) {
+        this.cueEl.addEventListener(t, (e) => { e.stopPropagation(); this.selecting = true; });
+      }
+      this.onPointerUp = () => { this.selecting = false; };
+      window.addEventListener('pointerup', this.onPointerUp, true);
 
       this.onSeeked = () => this.sendFocus();
       video.addEventListener('seeked', this.onSeeked);
@@ -262,13 +275,20 @@
       }
 
       const cue = this.cueAt(v.currentTime);
-      if (cue !== this.shownCue) {
+      // пока в строке выделяют или выделили текст — не меняем её, чтобы успеть скопировать
+      if (cue !== this.shownCue && !this.isSelected()) {
         this.shownCue = cue;
         this.cueEl.textContent = cue ? cue.text : '';
         this.cueEl.hidden = !cue;
         this.updateBadge();
       }
       requestAnimationFrame(this.loop);
+    }
+
+    isSelected() {
+      if (this.selecting) return true;
+      const sel = getSelection();
+      return !!sel && !sel.isCollapsed && this.cueEl.contains(sel.anchorNode);
     }
 
     updateBadge() {
@@ -315,6 +335,7 @@
       this.alive = false;
       clearTimeout(this.timer);
       this.video.removeEventListener('seeked', this.onSeeked);
+      window.removeEventListener('pointerup', this.onPointerUp, true);
       this.root.remove();
     }
   }
