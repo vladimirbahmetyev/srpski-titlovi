@@ -72,17 +72,53 @@ const fmtDur = (s) => {
   return (h ? `${h}:${String(m).padStart(2, '0')}` : `${m}`) + ':' + String(sec).padStart(2, '0');
 };
 
+// Действия над видео идут через сервер и занимают время (удаление во время скачивания —
+// несколько секунд). Пока ждём ответа: у видео крутилка и текст, кнопки заблокированы.
+// Список перерисовывается каждые 1.5 с, поэтому состояние храним здесь, а не в DOM.
+const pending = new Map();      // id -> «Удаляю…» / «Останавливаю…» / «Продолжаю…»
+const failed = new Map();       // id -> текст ошибки (показываем 5 с)
+const hiddenIds = new Set();    // удалённые: не показываем, пока сервер не перестанет их отдавать
+let lastJobs = [];
+let confirmDeleteId = null;
+let confirmTimer = null;
+
+async function runAction(id, label, fn) {
+  pending.set(id, label);
+  failed.delete(id);
+  renderJobs(lastJobs);
+  let res;
+  try {
+    res = await fn();
+  } catch (e) {
+    res = { ok: false, error: e.message };
+  }
+  pending.delete(id);
+  if (res && res.ok === false) {
+    failed.set(id, res.error || 'не получилось');
+    setTimeout(() => { failed.delete(id); renderJobs(lastJobs); }, 5000);
+  }
+  renderJobs(lastJobs);
+  refreshServer();
+  return res;
+}
+
 function renderJobs(jobs) {
+  lastJobs = jobs;
+  // удалённое сервер больше не отдаёт — можно забыть
+  for (const id of hiddenIds) if (!jobs.some((j) => j.id === id)) hiddenIds.delete(id);
+  const visible = jobs.filter((j) => !hiddenIds.has(j.id));
   const ul = $('jobs');
-  $('jobsEmpty').hidden = jobs.length > 0;
-  ul.replaceChildren(...jobs.map((j) => {
+  $('jobsEmpty').hidden = visible.length > 0;
+  ul.replaceChildren(...visible.map((j) => {
     let [label, cls] = STATE[j.status] || [j.status, ''];
     const orphan = ['queued', 'paused'].includes(j.status) && j.watched === false;
     if (orphan) [label, cls] = ['На паузе · вкладка закрыта', 'stopped'];
     if (j.reason === 'all') [label, cls] = ['На паузе · общая пауза', 'stopped'];
     const pct = Math.round((j.progress || 0) * 100);
+    const busy = pending.get(j.id);
+    const err = failed.get(j.id);
     const li = document.createElement('li');
-    li.className = `job ${j.status}` + (j.id === currentJobId ? ' current' : '');
+    li.className = `job ${j.status}` + (j.id === currentJobId ? ' current' : '') + (busy ? ' busy' : '');
 
     const a = document.createElement('a');
     a.className = 'job-title';
@@ -97,15 +133,27 @@ function renderJobs(jobs) {
     const meta = document.createElement('div');
     meta.className = 'job-meta';
     const state = document.createElement('span');
-    state.className = `job-state ${cls}`;
-    state.textContent = ['transcribing', 'stopped', 'paused'].includes(j.status) || orphan
-      ? `${label} · ${pct}%` : label;
+    if (busy) {
+      state.className = 'job-state active';
+      const spin = document.createElement('i');
+      spin.className = 'spinner';
+      state.append(spin, busy);
+    } else if (err) {
+      state.className = 'job-state error';
+      state.textContent = `Ошибка: ${err}`;
+      state.title = err;
+    } else {
+      state.className = `job-state ${cls}`;
+      state.textContent = ['transcribing', 'stopped', 'paused'].includes(j.status) || orphan
+        ? `${label} · ${pct}%` : label;
+    }
     const right = document.createElement('span');
     right.className = 'job-right';
     right.textContent = (j.id === currentJobId ? 'эта вкладка · ' : '') + fmtDur(j.duration);
     const action = jobAction(j);
     if (action) right.append(action);
     right.append(deleteButton(j));
+    if (busy) for (const btn of right.querySelectorAll('button')) btn.disabled = true;
     meta.append(state, right);
 
     const bar = document.createElement('div');
@@ -119,11 +167,7 @@ function renderJobs(jobs) {
   }));
 }
 
-// «Удалить» с подтверждением: первый клик — «Точно удалить?», второй — удаляет.
-// Список перерисовывается каждые 1.5 с, поэтому «ждём подтверждения» храним здесь.
-let confirmDeleteId = null;
-let confirmTimer = null;
-
+// «Удалить» с подтверждением: первый клик — «Точно удалить?», второй — удаляет
 function deleteButton(j) {
   const b = document.createElement('button');
   const confirming = confirmDeleteId === j.id;
@@ -134,15 +178,18 @@ function deleteButton(j) {
     if (confirmDeleteId !== j.id) {
       confirmDeleteId = j.id;
       clearTimeout(confirmTimer);
-      confirmTimer = setTimeout(() => { confirmDeleteId = null; refreshServer(); }, 4000);
-      return refreshServer();
+      confirmTimer = setTimeout(() => { confirmDeleteId = null; renderJobs(lastJobs); }, 4000);
+      return renderJobs(lastJobs);
     }
     confirmDeleteId = null;
-    b.disabled = true;
-    await ask({ type: 'delete', id: j.id });
-    const tab = await activeTab();
-    chrome.tabs.sendMessage(tab.id, { type: 'deleted', id: j.id }).catch(() => {});
-    refreshServer();
+    clearTimeout(confirmTimer);
+    const res = await runAction(j.id, 'Удаляю…', () => ask({ type: 'delete', id: j.id }));
+    if (res?.ok !== false) {
+      hiddenIds.add(j.id); // сразу убрать из списка
+      renderJobs(lastJobs);
+      const tab = await activeTab();
+      chrome.tabs.sendMessage(tab.id, { type: 'deleted', id: j.id }).catch(() => {});
+    }
   });
   return b;
 }
@@ -156,17 +203,18 @@ function jobAction(j) {
   b.className = 'job-btn' + (active ? ' stop' : '');
   b.textContent = active ? 'Остановить' : 'Продолжить';
   b.addEventListener('click', async () => {
-    b.disabled = true;
     if (active) {
-      await ask({ type: 'stop', id: j.id });
+      await runAction(j.id, 'Останавливаю…', () => ask({ type: 'stop', id: j.id }));
     } else {
       // без открытой вкладки — распознавать в фоне
-      await ask({ type: 'start', url: j.url, start: 0, background: true });
+      const res = await runAction(j.id, 'Продолжаю…',
+        () => ask({ type: 'start', url: j.url, start: 0, background: true }));
       // если это видео открыто на текущей вкладке — пусть страница снова ждёт субтитры
-      const tab = await activeTab();
-      chrome.tabs.sendMessage(tab.id, { type: 'resumed', id: j.id }).catch(() => {});
+      if (res?.ok !== false) {
+        const tab = await activeTab();
+        chrome.tabs.sendMessage(tab.id, { type: 'resumed', id: j.id }).catch(() => {});
+      }
     }
-    refreshServer();
   });
   return b;
 }

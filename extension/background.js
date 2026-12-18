@@ -13,8 +13,24 @@ async function call(path, body) {
   return data;
 }
 
+// Установщик обновил файлы расширения на диске, но Chrome держит в памяти старые.
+// Видим, что у сервера новая версия, — перезагружаемся (один раз на версию: если Chrome
+// загружает расширение из другой папки, версия не совпадёт никогда — без этого был бы цикл).
+async function reloadIfServerUpdated(health) {
+  const mine = chrome.runtime.getManifest().version;
+  if (!health?.version || health.version === mine) return;
+  const { reloadedFor } = await chrome.storage.local.get('reloadedFor');
+  if (reloadedFor === health.version) return;
+  await chrome.storage.local.set({ reloadedFor: health.version });
+  setTimeout(() => chrome.runtime.reload(), 500); // сначала ответить popup
+}
+
 const handlers = {
-  health: () => call('/health'),
+  health: async () => {
+    const h = await call('/health');
+    reloadIfServerUpdated(h);
+    return h;
+  },
   list: () => call('/jobs'),
   pauseAll: ({ paused }) => call('/pause_all', { paused }),
   start: ({ url, start, background }) => call('/jobs', { url, start, background: !!background }),

@@ -23,6 +23,8 @@ if sys.stdout is None or not sys.stdout.isatty() or os.environ.get("SUBS_LOG"):
 import pystray  # noqa: E402
 from PIL import Image  # noqa: E402
 
+import updater  # noqa: E402
+
 
 # ---------------------------------------------------------------- автозапуск
 
@@ -169,6 +171,24 @@ def main():
         httpd.shutdown()
         os._exit(0)  # фоновые потоки (распознавание) не ждём: прогресс уже на диске
 
+    def notify(text):
+        try:
+            icon.notify(text, "Srpski titlovi")
+        except Exception:
+            pass
+
+    def is_busy():
+        with server.jobs_lock:
+            return any(j.status in ("downloading", "transcribing") for j in server.jobs.values())
+
+    upd = updater.Updater(
+        ROOT, server.DATA, server.VERSION,
+        notify=notify,
+        refresh=lambda: icon.update_menu(),
+        is_busy=is_busy,
+        quit_app=lambda: quit_app(icon, None),
+    )
+
     def remote_shutdown():
         icon.stop()
         httpd.shutdown()
@@ -180,6 +200,7 @@ def main():
         pystray.MenuItem(lambda item: status_text(), None, enabled=False),
         pystray.MenuItem(lambda item: f"{server.MODEL_NAME.split('/')[-1]} · {server.DEVICE_INFO}",
                          None, enabled=False),
+        pystray.MenuItem(lambda item: f"Версия {server.VERSION}", None, enabled=False),
         pystray.MenuItem("Пауза распознавания", lambda *_: server.set_paused_all(not server.paused_all),
                          checked=lambda item: server.paused_all),
         pystray.Menu.SEPARATOR,
@@ -189,11 +210,16 @@ def main():
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Запускать при входе в систему", toggle_autostart,
                          checked=lambda item: autostart_enabled()),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem(lambda item: upd.menu_text(), lambda *_: upd.menu_action()),
+        pystray.MenuItem("Обновлять автоматически", lambda *_: upd.set_auto(not upd.auto),
+                         checked=lambda item: upd.auto),
+        pystray.Menu.SEPARATOR,
         pystray.MenuItem("Выход", quit_app),
     )
     icon = pystray.Icon(APP_NAME, image, "Srpski titlovi", menu)
 
-    def updater():
+    def status_updater():
         last = None
         while True:
             text = status_text()
@@ -208,7 +234,8 @@ def main():
 
     def on_ready(icon):
         icon.visible = True
-        threading.Thread(target=updater, daemon=True).start()
+        threading.Thread(target=status_updater, daemon=True).start()
+        upd.start()
         if not first_run_flag.exists():
             first_run_flag.touch()
             try:

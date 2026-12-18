@@ -45,3 +45,11 @@ code { background: #f1f3f4; padding: 0 3px; border-radius: 3px; }
 .bar > i { display: block; height: 100%; background: #1a73e8; transition: width .4s; }
 .job.done .bar { display: none; }
 .job.error .bar > i { background: #c5221f; }
+
+/* действие в процессе: крутилка, видео приглушено, кнопки заблокированы */
+.job.busy { opacity: .65; }
+.job-btn:disabled { opacity: .5; cursor: default; }
+.spinner { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

@@ -48,6 +48,15 @@ def data_dir():
     return Path.home() / ".local" / "share" / "SrpskiTitlovi"
 
 
+def app_version():
+    try:
+        m = Path(__file__).resolve().parent.parent / "extension" / "manifest.json"
+        return json.loads(m.read_text("utf-8"))["version"]
+    except (OSError, ValueError, KeyError):
+        return "0.0.0"
+
+
+VERSION = app_version()
 DATA = data_dir()
 CACHE = DATA / "cache"
 CACHE.mkdir(parents=True, exist_ok=True)
@@ -660,7 +669,7 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         if u.path == "/health":
-            return self.send(200, {"ok": True, "paused_all": paused_all,
+            return self.send(200, {"ok": True, "version": VERSION, "paused_all": paused_all,
                                    "model": MODEL_NAME.split("/")[-1], "engine": ENGINE,
                                    "device": DEVICE_INFO, "language": LANGUAGE,
                                    "model_state": model_state["state"],

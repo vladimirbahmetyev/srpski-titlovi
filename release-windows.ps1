@@ -27,7 +27,22 @@ $readme = [IO.File]::ReadAllText("$PSScriptRoot\README.md")
 $readme = [regex]::Replace($readme, '<!--win-->.*?<!--/win-->', "<!--win-->$version · $date<!--/win-->")
 [IO.File]::WriteAllText("$PSScriptRoot\README.md", $readme, (New-Object Text.UTF8Encoding $false))
 
-git add releases/SrpskiTitlovi-Setup.exe README.md
+# releases/latest.json — по нему программы проверяют обновления (запись для Windows)
+$repo = (git remote get-url origin) -replace '\.git$', ''
+$exe = Get-Item 'releases\SrpskiTitlovi-Setup.exe'
+$latestPath = Join-Path $PSScriptRoot 'releases\latest.json'
+$latest = if (Test-Path $latestPath) { Get-Content $latestPath -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
+$entry = [pscustomobject]@{
+  version = $version
+  url     = "$repo/raw/main/releases/SrpskiTitlovi-Setup.exe"
+  sha256  = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+  size    = $exe.Length
+  date    = $date
+}
+$latest | Add-Member -NotePropertyName windows -NotePropertyValue $entry -Force
+[IO.File]::WriteAllText($latestPath, ($latest | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
+
+git add releases/SrpskiTitlovi-Setup.exe releases/latest.json README.md
 git commit -m "Windows-установщик $version"
 if ($LASTEXITCODE) { throw 'git commit не удался' }
 if (-not $NoPush) {

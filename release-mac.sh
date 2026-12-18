@@ -33,7 +33,24 @@ s = re.sub(r"<!--mac-->.*?<!--/mac-->",
 open(p, "w", encoding="utf-8").write(s)
 EOF
 
-git add releases/SrpskiTitlovi.dmg README.md
+# releases/latest.json — по нему программы проверяют обновления (запись для Mac)
+REPO=$(git remote get-url origin | sed -e 's/\.git$//' -e 's#^git@github.com:#https://github.com/#')
+python3 - "$VERSION" "$REPO" <<'EOF'
+import datetime, hashlib, json, os, sys
+version, repo = sys.argv[1], sys.argv[2]
+path, dmg = "releases/latest.json", "releases/SrpskiTitlovi.dmg"
+latest = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
+latest["mac"] = {
+    "version": version,
+    "url": f"{repo}/raw/main/{dmg}",
+    "sha256": hashlib.sha256(open(dmg, "rb").read()).hexdigest(),
+    "size": os.path.getsize(dmg),
+    "date": str(datetime.date.today()),
+}
+json.dump(latest, open(path, "w", encoding="utf-8"), indent=2)
+EOF
+
+git add releases/SrpskiTitlovi.dmg releases/latest.json README.md
 git commit -m "Mac-установщик $VERSION"
 if [ "$PUSH" = 1 ]; then
   git pull --rebase --autostash   # на случай, если с Windows уже запушили свой установщик

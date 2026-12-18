@@ -15,7 +15,7 @@ rm -rf "$BUILD" && mkdir -p "$RES/app/server" "$APP/Contents/MacOS"
 # --- исходники
 cp -R extension "$RES/app/extension"
 cp guide.html "$RES/app/"
-for f in server.py engines.py tray.py pyproject.toml uv.lock .python-version; do
+for f in server.py engines.py tray.py updater.py pyproject.toml uv.lock .python-version; do
   cp "server/$f" "$RES/app/server/"
 done
 

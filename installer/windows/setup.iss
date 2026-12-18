@@ -71,7 +71,10 @@ Filename: "{cmd}"; Parameters: "/c """"{app}\uv.exe"" sync --project ""{app}\ser
 Filename: "{cmd}"; Parameters: "/c """"{app}\server\.venv\Scripts\python.exe"" -c ""import server; server.get_model()"" >> ""{app}\install.log"" 2>&1"""; \
   WorkingDir: "{app}\server"; Flags: runhidden waituntilterminated; \
   StatusMsg: "Скачиваю модель распознавания речи (до 3 ГБ, может занять несколько минут)…"
-; 3. Запуск и инструкция
+; 3. Тихое обновление из трея (/SILENT): запустить программу снова, без вопросов
+Filename: "{app}\server\.venv\Scripts\pythonw.exe"; Parameters: """{app}\server\tray.py"""; \
+  WorkingDir: "{app}\server"; Flags: nowait; Check: WizardSilent
+; 4. Запуск и инструкция (обычная установка)
 Filename: "{app}\server\.venv\Scripts\pythonw.exe"; Parameters: """{app}\server\tray.py"""; \
   WorkingDir: "{app}\server"; Flags: postinstall nowait skipifsilent; Description: "Запустить {#AppName}"
 Filename: "{app}\guide.html"; Flags: postinstall shellexec skipifsilent; \
@@ -102,4 +105,11 @@ begin
     '', SW_HIDE, ewWaitUntilTerminated, Code);
   Sleep(1500);
   Result := '';
+end;
+
+// автозапуск мог включить сам трей (галочка в меню) — убрать его при удалении в любом случае
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'SrpskiTitlovi');
 end;
