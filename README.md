@@ -14,8 +14,8 @@
 
 | | Система | Установщик | Версия | Распознавание |
 |:-:|---|---|---|---|
-| 🪟 | **Windows 10/11** (64-бит) | [**SrpskiTitlovi-Setup.exe**](https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi-Setup.exe) | <!--win-->0.4.0 · 2026-12-18<!--/win--> | Видеокарта NVIDIA — быстро · без неё — на процессоре, медленнее |
-| 🍎 | **macOS 13+** (Apple Silicon M1–M4) | [**SrpskiTitlovi.dmg**](https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi.dmg) | <!--mac-->0.4.0 · 2026-12-18<!--/mac--> | GPU чипа M (MLX) — быстро |
+| 🪟 | **Windows 10/11** (64-бит) | [**SrpskiTitlovi-Setup.exe**](https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi-Setup.exe) | <!--win-->0.4.1 · 2026-12-18<!--/win--> | Видеокарта NVIDIA — быстро · без неё — на процессоре, медленнее |
+| 🍎 | **macOS 13+** (Apple Silicon M1–M4) | [**SrpskiTitlovi.dmg**](https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi.dmg) | <!--mac-->0.4.1 · 2026-12-18<!--/mac--> | GPU чипа M (MLX) — быстро |
 
 > Нужен Google Chrome. При установке скачивается ~1–3 ГБ (Python, библиотеки и модель распознавания),
 > дальше всё работает без интернета, кроме скачивания аудио самих видео.
