@@ -76,7 +76,9 @@ function renderJobs(jobs) {
   const ul = $('jobs');
   $('jobsEmpty').hidden = jobs.length > 0;
   ul.replaceChildren(...jobs.map((j) => {
-    const [label, cls] = STATE[j.status] || [j.status, ''];
+    let [label, cls] = STATE[j.status] || [j.status, ''];
+    const orphan = ['queued', 'paused'].includes(j.status) && j.watched === false;
+    if (orphan) [label, cls] = ['На паузе · вкладка закрыта', 'stopped'];
     const pct = Math.round((j.progress || 0) * 100);
     const li = document.createElement('li');
     li.className = `job ${j.status}` + (j.id === currentJobId ? ' current' : '');
@@ -95,7 +97,8 @@ function renderJobs(jobs) {
     meta.className = 'job-meta';
     const state = document.createElement('span');
     state.className = `job-state ${cls}`;
-    state.textContent = ['transcribing', 'stopped', 'paused'].includes(j.status) ? `${label} · ${pct}%` : label;
+    state.textContent = ['transcribing', 'stopped', 'paused'].includes(j.status) || orphan
+      ? `${label} · ${pct}%` : label;
     const right = document.createElement('span');
     right.className = 'job-right';
     right.textContent = (j.id === currentJobId ? 'эта вкладка · ' : '') + fmtDur(j.duration);
@@ -116,8 +119,9 @@ function renderJobs(jobs) {
 
 // «Остановить» у идущих, «Продолжить» у остановленных
 function jobAction(j) {
-  const active = ['queued', 'paused', 'downloading', 'transcribing'].includes(j.status);
-  if (!active && j.status !== 'stopped') return null;
+  const orphan = ['queued', 'paused'].includes(j.status) && j.watched === false;
+  const active = !orphan && ['queued', 'paused', 'downloading', 'transcribing'].includes(j.status);
+  if (!active && !orphan && j.status !== 'stopped') return null;
   const b = document.createElement('button');
   b.className = 'job-btn' + (active ? ' stop' : '');
   b.textContent = active ? 'Остановить' : 'Продолжить';
@@ -126,7 +130,8 @@ function jobAction(j) {
     if (active) {
       await ask({ type: 'stop', id: j.id });
     } else {
-      await ask({ type: 'start', url: j.url, start: 0 });
+      // без открытой вкладки — распознавать в фоне
+      await ask({ type: 'start', url: j.url, start: 0, background: true });
       // если это видео открыто на текущей вкладке — пусть страница снова ждёт субтитры
       const tab = await activeTab();
       chrome.tabs.sendMessage(tab.id, { type: 'resumed', id: j.id }).catch(() => {});

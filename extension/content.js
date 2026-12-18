@@ -146,6 +146,7 @@
 
     // новое видео (или первое): спросить сервер
     async begin() {
+      this.detach();
       this.url = videoUrlFor(this.video);
       this.jobId = null;
       this.cues = [];
@@ -300,7 +301,15 @@
       this.setBadge(text, true);
     }
 
+    // сказать серверу, что это видео тут больше не смотрят (пауза распознавания)
+    detach() {
+      if (this.jobId && this.status !== 'done' && !contextGone()) {
+        chrome.runtime.sendMessage({ type: 'detach', id: this.jobId }).catch(() => {});
+      }
+    }
+
     destroy() {
+      this.detach();
       this.alive = false;
       clearTimeout(this.timer);
       this.video.removeEventListener('seeked', this.onSeeked);
@@ -327,6 +336,9 @@
       return href;
     }
   }
+
+  // вкладку закрывают или уходят со страницы — распознавание этого видео на паузу
+  window.addEventListener('pagehide', () => session?.detach());
 
   // ------------------------------------------------------------ Alt+Shift+S — выбрать плеер
 

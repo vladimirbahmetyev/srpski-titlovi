@@ -6,6 +6,7 @@ API (только 127.0.0.1):
   POST /jobs            {"url": "...", "start": 123.4}  -> {"id", "status", ...}
   POST /jobs/<id>/focus  {"start": 123.4}  -> сменить приоритет после перемотки
   POST /jobs/<id>/stop   -> остановить (прогресс сохраняется; POST /jobs продолжит)
+  POST /jobs/<id>/detach -> вкладку с видео закрыли: пауза, если никто больше не смотрит
   POST /shutdown        -> выключиться (установщик при обновлении)
   Все POST — только с Content-Type: application/json.
   GET  /jobs/<id>?from=0&script=latin|cyrillic|original
@@ -30,6 +31,8 @@ LANGUAGE = os.environ.get("WHISPER_LANG", "sr")
 CHUNK = 90.0      # секунд аудио за один проход: после перемотки переключаемся быстро
 TAIL = 2.0        # хвост куска отбрасываем, чтобы не резать фразы на стыке
 SR = 16000
+VIEWER_TIMEOUT = 180  # с: нет вестей от вкладки дольше — видео никто не смотрит (фоновые вкладки
+                      # Chrome опрашивает раз в минуту, поэтому меньше нельзя)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # не мигать окнами консоли на Windows
 
 
@@ -154,6 +157,8 @@ class Job:
         self.stop_requested = False
         self.preempt = False             # пауза: пользователь выбрал другое видео
         self.requested = time.time()     # когда выбрали — чем позже, тем приоритетнее
+        self.last_seen = time.time()     # последний опрос от вкладки с этим видео
+        self.pinned = False              # «Продолжить» из popup: распознавать и без вкладки
         self.lock = threading.Lock()
 
     # --- покрытие
@@ -194,8 +199,12 @@ class Job:
             return 0.0
         return min(1.0, sum(b - a for a, b in self.covered) / self.duration)
 
+    def watched(self):
+        return self.pinned or time.time() - self.last_seen < VIEWER_TIMEOUT
+
     def summary(self):
         return {
+            "watched": self.watched(),
             "id": self.id, "url": self.url, "title": self.title, "status": self.status,
             "error": self.error, "duration": self.duration,
             "progress": round(self.progress(), 4), "updated": self.updated,
@@ -310,9 +319,11 @@ def resume_unfinished():
         job = Job(f.stem, data["url"], 0)
         job._info = None  # данные видео запросим заново при скачивании
         job.requested = 0     # после всего, что выберут сейчас
+        job.status = "paused"
+        job.last_seen = 0     # распознаём, только когда снова откроют (или «Продолжить»)
         load_saved(job)
         jobs[job.id] = job
-        print(f"[resume] {job.id}: {job.title} ({round(job.progress() * 100)}%)", flush=True)
+        print(f"[paused] {job.id}: {job.title} ({round(job.progress() * 100)}%)", flush=True)
 
 
 _disk_meta = {}  # имя файла -> (mtime, сводка), чтобы не перечитывать JSON каждый раз
@@ -346,7 +357,7 @@ def list_jobs(limit=30):
                   key=lambda j: (active.get(j["status"], 2), -j["updated"]))[:limit]
 
 
-def submit(url, start):
+def submit(url, start, background=False):
     start = max(0.0, float(start or 0))
     # быстрый путь: видео уже в памяти или полностью готово на диске — без сети
     qid = quick_job_id(url)
@@ -356,6 +367,7 @@ def submit(url, start):
             if job and job.status not in ("error", "stopped"):
                 job.focus = start
                 job.updated = time.time()
+                job.pinned = job.pinned or background
                 prioritize(job)
                 with work_cv:
                     work_cv.notify_all()
@@ -382,6 +394,7 @@ def submit(url, start):
             job._info = info
             load_saved(job)  # полностью готово -> done, частично -> продолжим с места
             jobs[jid] = job
+        job.pinned = job.pinned or background
         prioritize(job)
     with work_cv:
         work_cv.notify_all()
@@ -456,7 +469,7 @@ def stop_job(job):
 
 
 def interrupted(job):
-    return job.stop_requested or job.preempt
+    return job.stop_requested or job.preempt or not job.watched()
 
 
 def finish_interrupted(job):
@@ -467,7 +480,7 @@ def finish_interrupted(job):
         what = "остановлено"
     else:
         job.status = "paused"
-        what = "на паузе"
+        what = "на паузе (выбрано другое видео)" if job.preempt else "на паузе (вкладку закрыли)"
     job.preempt = False
     job.updated = time.time()
     save_progress(job)
@@ -536,6 +549,7 @@ def prioritize(job):
     if job.status in ("done", "error", "stopped"):
         return
     job.requested = time.time()
+    job.last_seen = time.time()
     cur = current_job
     if cur is not None and cur is not job and cur.status in ("downloading", "transcribing"):
         cur.preempt = True
@@ -546,11 +560,12 @@ def worker():
         with work_cv:
             job = None
             while job is None:
-                pending = [j for j in jobs.values() if j.status in ("queued", "paused")]
+                pending = [j for j in jobs.values()
+                           if j.status in ("queued", "paused") and j.watched()]
                 if pending:
                     job = max(pending, key=lambda j: j.requested)  # последнее выбранное — первым
                 else:
-                    work_cv.wait()
+                    work_cv.wait(timeout=10)
         global current_job
         current_job = job
         t0 = time.time()
@@ -593,6 +608,11 @@ class Handler(BaseHTTPRequestHandler):
             job = jobs.get(m.group(1))
             if not job:
                 return self.send(404, {"error": "нет такой задачи"})
+            was_watched = job.watched()
+            job.last_seen = time.time()
+            if not was_watched and job.status in ("queued", "paused"):
+                with work_cv:
+                    work_cv.notify_all()  # вкладку снова открыли — продолжить сразу
             frm = int(q.get("from", ["0"])[0])
             script = q.get("script", ["latin"])[0]
             return self.send(200, job.to_json(frm, script))
@@ -608,6 +628,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"ok": True})
             threading.Thread(target=on_shutdown, daemon=True).start()
             return
+        m = re.fullmatch(r"/jobs/([\w.-]+)/detach", path)
+        if m:
+            job = jobs.get(m.group(1))
+            if job and not job.pinned:
+                job.last_seen = 0  # вкладку закрыли: распознавание встанет на паузу
+            return self.send(200, {"ok": True})
         m = re.fullmatch(r"/jobs/([\w.-]+)/stop", path)
         if m:
             job = jobs.get(m.group(1))
@@ -622,12 +648,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, {"error": "нет такой задачи"})
             data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             job.focus = max(0.0, float(data.get("start", 0)))
+            job.last_seen = time.time()
             return self.send(200, {"ok": True})
         if path != "/jobs":
             return self.send(404, {"error": "not found"})
         try:
             data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-            job = submit(data["url"], data.get("start", 0))
+            job = submit(data["url"], data.get("start", 0), bool(data.get("background")))
             self.send(200, job.to_json(frm=10**9))
         except Exception as e:
             self.send(400, {"error": str(e)})
