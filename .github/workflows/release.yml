@@ -1,0 +1,137 @@
+# Сборка установщиков для Windows и Mac и выкладка в releases/ (+ latest.json, README).
+# Срабатывает на push в main, если версия в extension/manifest.json новее выложенной
+# в releases/latest.json. Вручную (Actions → Release → Run workflow) — можно пересобрать
+# текущую версию принудительно.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - extension/**
+      - server/**
+      - installer/**
+      - guide.html
+      - build-mac.sh
+      - build-windows.ps1
+      - .github/workflows/release.yml
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Пересобрать, даже если версия уже выложена
+        type: boolean
+        default: false
+      platforms:
+        description: Какие установщики собирать
+        type: choice
+        options: [both, mac, windows]
+        default: both
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      mac: ${{ steps.v.outputs.mac }}
+      windows: ${{ steps.v.outputs.windows }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          FORCE: ${{ inputs.force || 'false' }}
+          PLATFORMS: ${{ inputs.platforms || 'both' }}
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json, os
+          version = json.load(open("extension/manifest.json"))["version"]
+          try:
+              latest = json.load(open("releases/latest.json"))
+          except FileNotFoundError:
+              latest = {}
+          force = os.environ["FORCE"] == "true"
+          want = os.environ["PLATFORMS"]
+          print(f"version={version}")
+          for p in ("mac", "windows"):
+              published = latest.get(p, {}).get("version")
+              build = want in ("both", p) and (force or published != version)
+              print(f"{p}={'true' if build else 'false'}")
+          EOF
+          cat "$GITHUB_OUTPUT"
+
+  mac:
+    needs: check
+    if: needs.check.outputs.mac == 'true'
+    runs-on: macos-latest  # Apple Silicon
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./build-mac.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: dist/SrpskiTitlovi.dmg
+          retention-days: 7
+
+  windows:
+    needs: check
+    if: needs.check.outputs.windows == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+      - shell: pwsh
+        run: ./build-windows.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/SrpskiTitlovi-Setup.exe
+          retention-days: 7
+
+  publish:
+    needs: [check, mac, windows]
+    # хотя бы одна сборка прошла и ни одна не упала
+    if: >-
+      !cancelled() && !contains(needs.*.result, 'failure') &&
+      (needs.mac.result == 'success' || needs.windows.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+      - name: Выложить в releases/
+        run: |
+          if [ -f dist/mac/SrpskiTitlovi.dmg ]; then
+            python3 installer/publish.py mac dist/mac/SrpskiTitlovi.dmg
+          fi
+          if [ -f dist/windows/SrpskiTitlovi-Setup.exe ]; then
+            python3 installer/publish.py windows dist/windows/SrpskiTitlovi-Setup.exe
+          fi
+          git status --short
+      - name: Commit и push
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          BUILT: ${{ needs.mac.result == 'success' && needs.windows.result == 'success' && 'Windows и Mac' || needs.mac.result == 'success' && 'Mac' || 'Windows' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add releases README.md
+          git commit -m "Установщики $VERSION ($BUILT)"
+          git pull --rebase
+          git push

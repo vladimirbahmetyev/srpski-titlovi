@@ -86,6 +86,11 @@ codesign --verify --deep --strict "$APP"
 ln -s /Applications "$BUILD/stage/Applications"
 mkdir -p dist
 rm -f dist/SrpskiTitlovi.dmg
-hdiutil create -volname "Srpski titlovi" -srcfolder "$BUILD/stage" -ov -format UDZO \
-  dist/SrpskiTitlovi.dmg >/dev/null
+# hdiutil иногда сбоит с «Resource busy» (особенно на runner'ах GitHub) — до 3 попыток
+for try in 1 2 3; do
+  hdiutil create -volname "Srpski titlovi" -srcfolder "$BUILD/stage" -ov -format UDZO \
+    dist/SrpskiTitlovi.dmg >/dev/null && break
+  [ "$try" = 3 ] && { echo "hdiutil create не удался"; exit 1; }
+  echo "hdiutil create: попытка $try не удалась, повторяю…"; sleep 10
+done
 echo "Готово: dist/SrpskiTitlovi.dmg ($(du -h dist/SrpskiTitlovi.dmg | cut -f1))"

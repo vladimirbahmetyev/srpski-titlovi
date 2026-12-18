@@ -22,8 +22,9 @@ $uvReal = (Get-Item $uv).Target; if (-not $uvReal) { $uvReal = $uv }
 Copy-Item $uvReal "$stage\uv.exe"
 
 # иконка .ico из png расширения
-$py = Join-Path $root 'server\.venv\Scripts\python.exe'
-& $py -c "from PIL import Image; Image.open(r'$root\extension\icons\icon128.png').save(r'$stage\icon.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128)])"
+# (через uv с временным Pillow — не нужен server\.venv, работает и в GitHub Actions)
+& uv run --no-project --with pillow python -c "from PIL import Image; Image.open(r'$root\extension\icons\icon128.png').save(r'$stage\icon.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128)])"
+if ($LASTEXITCODE) { throw 'Не удалось сделать icon.ico' }
 
 # компиляция
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") |
