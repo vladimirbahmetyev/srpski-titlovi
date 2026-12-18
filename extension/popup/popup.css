@@ -26,6 +26,14 @@ code { background: #f1f3f4; padding: 0 3px; border-radius: 3px; }
 .job-state.active { color: #1a73e8; }
 .job-state.done { color: #137333; }
 .job-state.error { color: #c5221f; }
+.job-state.stopped { color: #b06000; }
+.job-right { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.job-btn { width: auto; margin: 0; padding: 2px 8px; font-size: 12px; border-radius: 4px;
+  background: #e8f0fe; color: #1a73e8; }
+.job-btn:hover { background: #d2e3fc; }
+.job-btn.stop { background: #fce8e6; color: #c5221f; }
+.job-btn.stop:hover { background: #fad2cf; }
+.job.stopped .bar > i, .job.paused .bar > i { background: #f29900; }
 .bar { height: 4px; margin-top: 5px; border-radius: 2px; background: #dadce0; overflow: hidden; }
 .bar > i { display: block; height: 100%; background: #1a73e8; transition: width .4s; }
 .job.done .bar { display: none; }

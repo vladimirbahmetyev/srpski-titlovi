@@ -57,9 +57,11 @@ $('stop').addEventListener('click', async () => {
 // --- сервер и список видео
 const STATE = {
   queued: ['Ждёт очереди', 'active'],
+  paused: ['На паузе', 'stopped'],
   downloading: ['Скачивание аудио', 'active'],
   transcribing: ['Распознавание', 'active'],
   done: ['Готово', 'done'],
+  stopped: ['Остановлено', 'stopped'],
   error: ['Ошибка', 'error'],
 };
 
@@ -93,9 +95,12 @@ function renderJobs(jobs) {
     meta.className = 'job-meta';
     const state = document.createElement('span');
     state.className = `job-state ${cls}`;
-    state.textContent = j.status === 'transcribing' ? `${label} · ${pct}%` : label;
+    state.textContent = ['transcribing', 'stopped', 'paused'].includes(j.status) ? `${label} · ${pct}%` : label;
     const right = document.createElement('span');
+    right.className = 'job-right';
     right.textContent = (j.id === currentJobId ? 'эта вкладка · ' : '') + fmtDur(j.duration);
+    const action = jobAction(j);
+    if (action) right.append(action);
     meta.append(state, right);
 
     const bar = document.createElement('div');
@@ -107,6 +112,28 @@ function renderJobs(jobs) {
     li.append(a, meta, bar);
     return li;
   }));
+}
+
+// «Остановить» у идущих, «Продолжить» у остановленных
+function jobAction(j) {
+  const active = ['queued', 'paused', 'downloading', 'transcribing'].includes(j.status);
+  if (!active && j.status !== 'stopped') return null;
+  const b = document.createElement('button');
+  b.className = 'job-btn' + (active ? ' stop' : '');
+  b.textContent = active ? 'Остановить' : 'Продолжить';
+  b.addEventListener('click', async () => {
+    b.disabled = true;
+    if (active) {
+      await ask({ type: 'stop', id: j.id });
+    } else {
+      await ask({ type: 'start', url: j.url, start: 0 });
+      // если это видео открыто на текущей вкладке — пусть страница снова ждёт субтитры
+      const tab = await activeTab();
+      chrome.tabs.sendMessage(tab.id, { type: 'resumed', id: j.id }).catch(() => {});
+    }
+    refreshServer();
+  });
+  return b;
 }
 
 async function refreshServer() {

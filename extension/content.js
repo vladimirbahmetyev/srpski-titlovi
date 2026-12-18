@@ -128,6 +128,7 @@
       this.video = video;
       this.alive = true;
       this.layoutKey = '';
+      this.frame = 0;
       this.root = document.createElement('div');
       this.root.className = 'sst-overlay';
       this.cueEl = document.createElement('div');
@@ -145,7 +146,7 @@
 
     // новое видео (или первое): спросить сервер
     async begin() {
-      this.url = location.href;
+      this.url = videoUrlFor(this.video);
       this.jobId = null;
       this.cues = [];
       this.received = 0;
@@ -184,7 +185,7 @@
         if (d.segments.length) this.addCues(d.segments);
         if (d.status === 'error') return this.fail(new Error(d.error));
         this.updateBadge();
-        if (d.status !== 'done') this.timer = setTimeout(() => this.poll(), POLL_MS);
+        if (d.status !== 'done' && d.status !== 'stopped') this.timer = setTimeout(() => this.poll(), POLL_MS);
       } catch (e) {
         if (!this.alive || id !== this.jobId) return;
         // сервер перезапустили и он забыл задачу — поставить заново
@@ -234,7 +235,11 @@
       if (!v.isConnected) return stopSession();
 
       // YouTube и другие SPA меняют видео без перезагрузки страницы
-      if (location.href !== this.url && videoKey(location.href) !== videoKey(this.url)) this.begin();
+      // (проверяем раз в ~полсекунды: поиск ссылки в DOM не бесплатный)
+      if (++this.frame % 30 === 0) {
+        const now = videoUrlFor(v);
+        if (now !== this.url && videoKey(now) !== videoKey(this.url)) this.begin();
+      }
 
       // при полноэкранном режиме оверлей должен быть внутри полноэкранного элемента
       const fs = document.fullscreenElement;
@@ -265,9 +270,15 @@
     updateBadge() {
       if (this.status === 'error') return; // текст ошибки уже показан
       if (this.status === 'done') return this.setBadge('');
+      if (this.status === 'stopped') {
+        return this.setBadge(`Распознавание остановлено (${Math.round((this.progress || 0) * 100)}%)`);
+      }
       if (this.status === 'starting') return this.setBadge('Связываюсь с сервером…');
       if (this.status === 'downloading') return this.setBadge('Скачиваю аудио…');
       if (this.status === 'queued') return this.setBadge('Жду, пока распознается другое видео…');
+      if (this.status === 'paused') {
+        return this.setBadge(`На паузе (${Math.round((this.progress || 0) * 100)}%): распознаётся видео, выбранное позже`);
+      }
       const pct = Math.round((this.progress || 0) * 100);
       // пока нет ни одного субтитра — показываем крупно, потом маленьким значком в углу
       this.setBadge(`Распознаю… ${pct}%`, this.cues.length === 0);
@@ -297,6 +308,15 @@
     }
   }
 
+  // Адрес самого видео, а не страницы: на странице канала YouTube играет трейлер,
+  // во встроенных плеерах страница вообще чужая. Плеер YouTube держит ссылку на видео в заголовке.
+  function videoUrlFor(video) {
+    const player = video.closest('.html5-video-player');
+    const link = player?.querySelector('a.ytp-title-link[href*="v="], a.ytp-title-link[href*="youtu.be/"]');
+    if (link?.href) return link.href;
+    return location.href;
+  }
+
   // одно и то же видео при разных параметрах (&t=, &list=)
   function videoKey(href) {
     try {
@@ -324,6 +344,9 @@
       case 'pick':
         startPick();
         if (isTop) reply({ ok: true, videos: document.querySelectorAll('video').length });
+        return false;
+      case 'resumed':
+        if (session && session.jobId === msg.id) session.begin();
         return false;
       case 'cancelPick':
         stopPick();

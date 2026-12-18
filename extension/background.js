@@ -17,6 +17,7 @@ const handlers = {
   health: () => call('/health'),
   list: () => call('/jobs'),
   start: ({ url, start }) => call('/jobs', { url, start }),
+  stop: ({ id }) => call(`/jobs/${encodeURIComponent(id)}/stop`, {}),
   focus: ({ id, start }) => call(`/jobs/${encodeURIComponent(id)}/focus`, { start }),
   poll: ({ id, from, script }) =>
     call(`/jobs/${encodeURIComponent(id)}?from=${from}&script=${script}`),

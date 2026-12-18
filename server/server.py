@@ -5,6 +5,7 @@ API (только 127.0.0.1):
   GET  /jobs            -> список видео: активные и готовые из кэша
   POST /jobs            {"url": "...", "start": 123.4}  -> {"id", "status", ...}
   POST /jobs/<id>/focus  {"start": 123.4}  -> сменить приоритет после перемотки
+  POST /jobs/<id>/stop   -> остановить (прогресс сохраняется; POST /jobs продолжит)
   POST /shutdown        -> выключиться (установщик при обновлении)
   Все POST — только с Content-Type: application/json.
   GET  /jobs/<id>?from=0&script=latin|cyrillic|original
@@ -150,6 +151,9 @@ class Job:
         self.segments = []      # в порядке появления
         self.covered = []       # [[a, b], ...] уже распознанные интервалы
         self.updated = time.time()
+        self.stop_requested = False
+        self.preempt = False             # пауза: пользователь выбрал другое видео
+        self.requested = time.time()     # когда выбрали — чем позже, тем приоритетнее
         self.lock = threading.Lock()
 
     # --- покрытие
@@ -234,8 +238,11 @@ def ydl_opts(**extra):
 
 
 def job_id_for(url):
-    with yt_dlp.YoutubeDL(ydl_opts()) as ydl:
+    # extract_flat: канал/плейлист не разбираем целиком (это минуты), а сразу отказываем
+    with yt_dlp.YoutubeDL(ydl_opts(extract_flat=True)) as ydl:
         info = ydl.extract_info(url, download=False)
+    if info.get("_type") in ("playlist", "multi_video", "url", "url_transparent"):
+        raise ValueError("По этому адресу не отдельное видео (канал или плейлист). Откройте само видео.")
     if info.get("is_live"):
         raise ValueError("Прямые трансляции не поддерживаются")
     jid = re.sub(r"[^\w.-]", "_", f"{info['extractor_key']}-{info['id']}".lower())
@@ -250,7 +257,7 @@ def save_progress(job, complete=False):
     """Пишем на диск после каждого куска: перезапуск сервера не теряет работу."""
     with job.lock:
         data = {"url": job.url, "title": job.title, "duration": job.duration,
-                "complete": complete, "covered": job.covered,
+                "complete": complete, "stopped": job.status == "stopped", "covered": job.covered,
                 "segments": sorted(job.segments, key=lambda x: x["start"])}
     path = transcript_path(job.id)
     tmp = path.with_suffix(".tmp")
@@ -298,10 +305,11 @@ def resume_unfinished():
             data = json.loads(f.read_text("utf-8"))
         except (OSError, ValueError):
             continue
-        if data.get("complete", True) or not data.get("url"):
+        if data.get("complete", True) or data.get("stopped") or not data.get("url"):
             continue
         job = Job(f.stem, data["url"], 0)
         job._info = None  # данные видео запросим заново при скачивании
+        job.requested = 0     # после всего, что выберут сейчас
         load_saved(job)
         jobs[job.id] = job
         print(f"[resume] {job.id}: {job.title} ({round(job.progress() * 100)}%)", flush=True)
@@ -327,13 +335,13 @@ def list_jobs(limit=30):
             done = d.get("complete", True)
             cov = sum(b - a for a, b in d.get("covered", []))
             cached = (mtime, {"id": jid, "url": d.get("url"), "title": d.get("title"),
-                              "status": "done" if done else "paused", "error": None,
+                              "status": "done" if done else "stopped", "error": None,
                               "duration": d.get("duration"),
                               "progress": 1.0 if done else round(cov / (d.get("duration") or 1), 4),
                               "updated": mtime})
             _disk_meta[f.name] = cached
         items[jid] = cached[1]
-    active = {"downloading": 0, "transcribing": 0, "queued": 1}
+    active = {"downloading": 0, "transcribing": 0, "queued": 1, "paused": 1}
     return sorted(items.values(),
                   key=lambda j: (active.get(j["status"], 2), -j["updated"]))[:limit]
 
@@ -345,9 +353,10 @@ def submit(url, start):
     if qid:
         with jobs_lock:
             job = jobs.get(qid)
-            if job and job.status != "error":
+            if job and job.status not in ("error", "stopped"):
                 job.focus = start
                 job.updated = time.time()
+                prioritize(job)
                 with work_cv:
                     work_cv.notify_all()
                 return job
@@ -361,10 +370,10 @@ def submit(url, start):
     jid, info = job_id_for(url)
     with jobs_lock:
         job = jobs.get(jid)
-        if job and job.status == "error":
-            job = None  # повторная попытка после ошибки
+        if job and job.status in ("error", "stopped"):
+            job = None  # повторная попытка / продолжение: сохранённое подхватит load_saved
         if job:
-            job.focus = start  # перемотка: сменить приоритет
+            job.focus = start
             job.updated = time.time()
         else:
             job = Job(jid, url, start)
@@ -373,6 +382,7 @@ def submit(url, start):
             job._info = info
             load_saved(job)  # полностью готово -> done, частично -> продолжим с места
             jobs[jid] = job
+        prioritize(job)
     with work_cv:
         work_cv.notify_all()
     return job
@@ -428,12 +438,52 @@ def split_cues(seg, offset):
     return cues
 
 
+def finish_stopped(job, path):
+    """Остановлено пользователем: сохраняем прогресс, аудио оставляем для продолжения."""
+    job.status = "stopped"
+    job.updated = time.time()
+    save_progress(job)
+    print(f"[job] {job.id} остановлено на {round(job.progress() * 100)}%", flush=True)
+
+
+def stop_job(job):
+    job.stop_requested = True
+    if job.status in ("queued", "paused"):  # сейчас не распознаётся — останавливаем сразу
+        job.status = "stopped"
+        job.updated = time.time()
+        if job.segments or transcript_path(job.id).exists():
+            save_progress(job)
+
+
+def interrupted(job):
+    return job.stop_requested or job.preempt
+
+
+def finish_interrupted(job):
+    """Остановка пользователем или пауза ради другого видео: прогресс на диск,
+    аудио остаётся (продолжение его не перекачивает)."""
+    if job.stop_requested:
+        job.status = "stopped"
+        what = "остановлено"
+    else:
+        job.status = "paused"
+        what = "на паузе"
+    job.preempt = False
+    job.updated = time.time()
+    save_progress(job)
+    print(f"[job] {job.id} {what} на {round(job.progress() * 100)}%", flush=True)
+
+
 def run_job(job):
     path, audio = download(job)
+    if interrupted(job):
+        return finish_interrupted(job)
     job.status = "transcribing"
     job.updated = time.time()
     model = get_model()
     while True:
+        if interrupted(job):
+            return finish_interrupted(job)
         with job.lock:
             p = job.next_point()
         if p is None:
@@ -444,7 +494,11 @@ def run_job(job):
         piece = audio[int(p * SR): int(end * SR)]
         segments = model.transcribe(piece, LANGUAGE)
         done_to = p
+        cut = False
         for s in segments:
+            if interrupted(job):
+                cut = True  # прервали посреди куска
+                break
             a, b = p + s.start, p + s.end
             if not is_edge and b > end - TAIL:
                 break
@@ -453,12 +507,15 @@ def run_job(job):
                 with job.lock:
                     job.segments.extend(cues)
             done_to = b
-        if is_edge:
+        if cut:
+            pass  # распознано только до последнего сегмента — остальное доделаем потом
+        elif is_edge:
             done_to = end
-        else:
-            done_to = max(done_to, end - TAIL) if done_to <= p else done_to
-        with job.lock:
-            job.mark(p, max(done_to, p + 0.5))
+        elif done_to <= p:
+            done_to = end - TAIL  # тишина: речи в куске не было
+        if done_to > p:
+            with job.lock:
+                job.mark(p, done_to)
         save_progress(job)
     with job.lock:
         job.segments.sort(key=lambda s: s["start"])
@@ -471,21 +528,37 @@ def run_job(job):
         pass
 
 
+current_job = None  # что распознаётся прямо сейчас
+
+
+def prioritize(job):
+    """Пользователь выбрал это видео: оно первое, текущее (другое) — на паузу."""
+    if job.status in ("done", "error", "stopped"):
+        return
+    job.requested = time.time()
+    cur = current_job
+    if cur is not None and cur is not job and cur.status in ("downloading", "transcribing"):
+        cur.preempt = True
+
+
 def worker():
     while True:
         with work_cv:
             job = None
             while job is None:
-                pending = [j for j in jobs.values() if j.status == "queued"]
+                pending = [j for j in jobs.values() if j.status in ("queued", "paused")]
                 if pending:
-                    job = pending[-1]  # последнее открытое видео — первым
+                    job = max(pending, key=lambda j: j.requested)  # последнее выбранное — первым
                 else:
                     work_cv.wait()
+        global current_job
+        current_job = job
         t0 = time.time()
         print(f"[job] {job.id}: {job.title}", flush=True)
         try:
             run_job(job)
-            print(f"[job] {job.id} готово за {time.time() - t0:.0f} с", flush=True)
+            if job.status == "done":
+                print(f"[job] {job.id} готово за {time.time() - t0:.0f} с", flush=True)
         except Exception as e:
             traceback.print_exc()
             job.status = "error"
@@ -535,6 +608,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"ok": True})
             threading.Thread(target=on_shutdown, daemon=True).start()
             return
+        m = re.fullmatch(r"/jobs/([\w.-]+)/stop", path)
+        if m:
+            job = jobs.get(m.group(1))
+            if not job:
+                return self.send(404, {"error": "нет такой задачи"})
+            stop_job(job)
+            return self.send(200, job.summary())
         m = re.fullmatch(r"/jobs/([\w.-]+)/focus", path)
         if m:
             job = jobs.get(m.group(1))

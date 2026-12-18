@@ -127,7 +127,7 @@ def status_text():
         return "Ошибка модели — см. server.log"
     with server.jobs_lock:
         active = [j for j in server.jobs.values() if j.status in ("downloading", "transcribing")]
-        queued = sum(1 for j in server.jobs.values() if j.status == "queued")
+        queued = sum(1 for j in server.jobs.values() if j.status in ("queued", "paused"))
     if not active:
         return "Готов к работе" + (f" · в очереди {queued}" if queued else "")
     j = active[0]
