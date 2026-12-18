@@ -45,6 +45,7 @@ class Updater:
         self.state = "idle"           # idle|checking|latest|available|downloading|installing|error
         self.latest = None            # запись для нашей платформы из latest.json
         self.error = None
+        self.progress = None          # 0..1 во время скачивания
         self.lock = threading.Lock()
         self.settings_path = self.data / "settings.json"
         self.settings = self._load_settings()
@@ -80,19 +81,39 @@ class Updater:
         return False
 
     # ------------------------------------------------------------ меню
+    def busy(self):
+        return self.state in ("checking", "downloading", "installing")
+
     def menu_text(self):
         v = self.latest and self.latest.get("version")
+        if self.state == "available" and not self.installed():
+            return f"Есть версия {v} — запуск из исходников, обновите через git"
+        if self.state == "downloading":
+            pct = f" {round((self.progress or 0) * 100)}%" if self.progress is not None else ""
+            return f"Скачиваю обновление {v}…{pct}"
+        if self.state == "error":
+            return f"Ошибка обновления — повторить" if self.latest else "Ошибка проверки — повторить"
         return {
             "checking": "Проверяю обновления…",
             "available": f"Обновить до {v}",
-            "downloading": f"Скачиваю обновление {v}…",
-            "installing": f"Устанавливаю {v}…",
+            "installing": f"Устанавливаю {v}, программа перезапустится…",
         }.get(self.state, "Проверить обновления")
 
+    def status_line(self):
+        """Строка для подсказки значка; None — когда сказать нечего."""
+        if self.state in ("downloading", "installing", "available", "checking"):
+            return self.menu_text()
+        if self.state == "error":
+            return f"обновление: {self.error}"
+        return None
+
     def menu_action(self):
-        if self.state == "available":
+        print(f"[update] клик в меню, состояние {self.state}", flush=True)
+        if self.busy():
+            return
+        if self.latest and self.state in ("available", "error"):
             threading.Thread(target=self.install, daemon=True).start()
-        elif self.state not in ("checking", "downloading", "installing"):
+        else:
             threading.Thread(target=self.check, kwargs={"manual": True}, daemon=True).start()
 
     # ------------------------------------------------------------ проверка
@@ -132,27 +153,34 @@ class Updater:
     # ------------------------------------------------------------ установка
     def install(self):
         entry = self.latest
-        if not entry or self.state != "available":
+        if not entry or self.state not in ("available", "error"):
             return
         if not self.installed():
             self.notify("Обновление ставится только в установленную программу "
                         "(сейчас она запущена из исходников).")
             return
         self.state = "downloading"
+        self.progress = 0.0 if entry.get("size") else None
         self.refresh()
         try:
             dst = self.data / "updates" / Path(entry["url"].split("?")[0]).name
             dst.parent.mkdir(parents=True, exist_ok=True)
             h = hashlib.sha256()
             req = urllib.request.Request(entry["url"], headers=UA)
+            got = 0
             with urllib.request.urlopen(req, timeout=60) as r, open(dst, "wb") as f:
-                while chunk := r.read(1 << 20):
+                total = int(r.headers.get("Content-Length") or entry.get("size") or 0)
+                while chunk := r.read(1 << 18):
                     h.update(chunk)
                     f.write(chunk)
+                    got += len(chunk)
+                    if total:
+                        self.progress = min(got / total, 1.0)
             if entry.get("sha256") and h.hexdigest() != entry["sha256"].lower():
                 dst.unlink(missing_ok=True)
                 raise ValueError("контрольная сумма не совпала — файл повреждён или подменён")
             self.state = "installing"
+            self.progress = None
             self.refresh()
             print(f"[update] ставлю {entry['version']} из {dst}", flush=True)
             self.notify(f"Обновляюсь до {entry['version']}, программа перезапустится сама.")
@@ -162,6 +190,7 @@ class Updater:
         except Exception as e:
             self.state = "error"
             self.error = str(e)
+            self.progress = None
             print(f"[update] не удалось обновиться: {e}", flush=True)
             self.notify(f"Не удалось обновиться: {e}")
             self.refresh()

@@ -21,7 +21,7 @@ if sys.stdout is None or not sys.stdout.isatty() or os.environ.get("SUBS_LOG"):
     sys.stdout = sys.stderr = f
 
 import pystray  # noqa: E402
-from PIL import Image  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
 
 import updater  # noqa: E402
 
@@ -219,18 +219,34 @@ def main():
     )
     icon = pystray.Icon(APP_NAME, image, "Srpski titlovi", menu)
 
+    def with_badge(color):
+        """Значок с цветной точкой в углу — видно, что идёт обновление или была ошибка."""
+        im = image.convert("RGBA").resize((128, 128))
+        d = ImageDraw.Draw(im)
+        d.ellipse((72, 72, 126, 126), fill=color, outline="white", width=6)
+        return im
+
+    badges = {"downloading": with_badge("#2ec27e"), "installing": with_badge("#2ec27e"),
+              "available": with_badge("#f6d32d"), "error": with_badge("#e01b24")}
+
     def status_updater():
         last = None
         while True:
             text = status_text()
-            if text != last:
-                icon.title = f"Srpski titlovi — {text}"[:127]
+            extra = upd.status_line()
+            badge = upd.state if upd.state in badges and not (
+                upd.state == "available" and not upd.installed()) else None
+            key = (text, extra, badge)
+            if key != last:
+                title = f"Srpski titlovi — {text}" + (f"\n{extra}" if extra else "")
+                icon.title = title[:127]
+                icon.icon = badges[badge] if badge else image
                 try:
                     icon.update_menu()
                 except Exception:
                     pass
-                last = text
-            time.sleep(2)
+                last = key
+            time.sleep(1)
 
     def on_ready(icon):
         icon.visible = True
