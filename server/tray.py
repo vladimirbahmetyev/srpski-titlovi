@@ -297,10 +297,14 @@ def main():
         ui(setattr, icon, "visible", True)
         threading.Thread(target=status_updater, daemon=True).start()
         upd.start()
+        prev = upd.updated_from()
         if not first_run_flag.exists():
             first_run_flag.touch()
             notify("Сервер субтитров запущен. Осталось подключить расширение к Chrome.")
             open_guide()
+        elif prev or "--just-updated" in sys.argv:  # флаг передаёт установщик после тихого обновления
+            notify(f"Srpski titlovi обновлён: {prev} → {server.VERSION}" if prev
+                   else f"Srpski titlovi обновлён до версии {server.VERSION}")
 
     if sys.platform == "darwin":
         # только значок в строке меню, без иконки в Dock

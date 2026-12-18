@@ -64,6 +64,20 @@ class Updater:
         except OSError:
             pass
 
+    def updated_from(self):
+        """Версия, с которой программа обновилась с прошлого запуска (иначе None).
+
+        Запоминаем версию каждого запуска: выросла — значит, обновление поставилось
+        (из трея, автоматически или установщиком вручную) — повод сказать об этом.
+        """
+        prev = self.settings.get("last_version")
+        if prev != self.current:
+            self.settings["last_version"] = self.current
+            self._save_settings()
+        if prev and parse_version(self.current) > parse_version(prev):
+            return prev
+        return None
+
     @property
     def auto(self):
         return bool(self.settings.get("auto_update", True))

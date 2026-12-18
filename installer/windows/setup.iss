@@ -71,8 +71,9 @@ Filename: "{cmd}"; Parameters: "/c """"{app}\uv.exe"" sync --project ""{app}\ser
 Filename: "{cmd}"; Parameters: "/c """"{app}\server\.venv\Scripts\python.exe"" -c ""import server; server.get_model()"" >> ""{app}\install.log"" 2>&1"""; \
   WorkingDir: "{app}\server"; Flags: runhidden waituntilterminated; \
   StatusMsg: "Скачиваю модель распознавания речи (до 3 ГБ, может занять несколько минут)…"
-; 3. Тихое обновление из трея (/SILENT): запустить программу снова, без вопросов
-Filename: "{app}\server\.venv\Scripts\pythonw.exe"; Parameters: """{app}\server\tray.py"""; \
+; 3. Тихое обновление из трея (/SILENT): запустить программу снова, без вопросов;
+;    --just-updated — показать уведомление «обновлено»
+Filename: "{app}\server\.venv\Scripts\pythonw.exe"; Parameters: """{app}\server\tray.py"" --just-updated"; \
   WorkingDir: "{app}\server"; Flags: nowait; Check: WizardSilent
 ; 4. Запуск и инструкция (обычная установка)
 Filename: "{app}\server\.venv\Scripts\pythonw.exe"; Parameters: """{app}\server\tray.py"""; \
