@@ -1,0 +1,226 @@
+"""Srpski titlovi: сервер субтитров с иконкой в трее (Windows) / строке меню (Mac)."""
+
+import os
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent                      # рядом лежат extension/ и guide.html
+APP_NAME = "SrpskiTitlovi"
+
+# без консоли (pythonw / .app) пишем вывод в лог, иначе print и yt-dlp падают
+import server  # noqa: E402  (сначала импорт: он знает, где папка данных)
+
+LOG = server.DATA / "server.log"
+if sys.stdout is None or not sys.stdout.isatty() or os.environ.get("SUBS_LOG"):
+    f = open(LOG, "a", encoding="utf-8", buffering=1)
+    sys.stdout = sys.stderr = f
+
+import pystray  # noqa: E402
+from PIL import Image  # noqa: E402
+
+
+# ---------------------------------------------------------------- автозапуск
+
+def _launch_cmd():
+    """Как запускать нас при входе в систему."""
+    if sys.platform == "darwin" and os.environ.get("SRPSKI_APP_BUNDLE"):
+        return ["/usr/bin/open", "-a", os.environ["SRPSKI_APP_BUNDLE"]]
+    py = Path(sys.executable)
+    if sys.platform == "win32" and py.name.lower() == "python.exe":
+        py = py.with_name("pythonw.exe")  # без окна консоли
+    return [str(py), str(HERE / "tray.py")]
+
+
+if sys.platform == "win32":
+    import winreg
+    RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+    def autostart_enabled():
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+                winreg.QueryValueEx(k, APP_NAME)
+                return True
+        except OSError:
+            return False
+
+    def set_autostart(on):
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            if on:
+                cmd = " ".join(f'"{c}"' for c in _launch_cmd())
+                winreg.SetValueEx(k, APP_NAME, 0, winreg.REG_SZ, cmd)
+            else:
+                try:
+                    winreg.DeleteValue(k, APP_NAME)
+                except OSError:
+                    pass
+
+elif sys.platform == "darwin":
+    import plistlib
+    AGENT = Path.home() / "Library" / "LaunchAgents" / "com.srpskititlovi.server.plist"
+
+    def autostart_enabled():
+        return AGENT.exists()
+
+    def set_autostart(on):
+        if on:
+            AGENT.parent.mkdir(parents=True, exist_ok=True)
+            AGENT.write_bytes(plistlib.dumps({
+                "Label": "com.srpskititlovi.server",
+                "ProgramArguments": _launch_cmd(),
+                "RunAtLoad": True,
+            }))
+        else:
+            AGENT.unlink(missing_ok=True)
+
+else:
+    def autostart_enabled():
+        return False
+
+    def set_autostart(on):
+        pass
+
+
+# ---------------------------------------------------------------- действия меню
+
+def open_path(path):
+    path = str(path)
+    if sys.platform == "win32":
+        os.startfile(path)
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", path])
+    else:
+        subprocess.Popen(["xdg-open", path])
+
+
+def public_root():
+    """Где лежат extension/ и guide.html, которые видит пользователь.
+
+    На Mac программа живёт внутри SrpskiTitlovi.app, а в окне выбора папки Chrome
+    внутрь .app не зайти — копируем в ~/Library/Application Support/SrpskiTitlovi.
+    """
+    if sys.platform != "darwin" or ".app/Contents" not in str(ROOT):
+        return ROOT
+    import shutil
+    dst = server.DATA
+    shutil.copytree(ROOT / "extension", dst / "extension", dirs_exist_ok=True)
+    shutil.copy2(ROOT / "guide.html", dst / "guide.html")
+    return dst
+
+
+PUBLIC = ROOT  # заменяется в main()
+
+
+def open_guide(*_):
+    webbrowser.open((PUBLIC / "guide.html").as_uri())
+
+
+def status_text():
+    st = server.model_state["state"]
+    if st == "loading":
+        return "Загружаю модель… (в первый раз скачивается ~3 ГБ)"
+    if st == "error":
+        return "Ошибка модели — см. server.log"
+    with server.jobs_lock:
+        active = [j for j in server.jobs.values() if j.status in ("downloading", "transcribing")]
+        queued = sum(1 for j in server.jobs.values() if j.status == "queued")
+    if not active:
+        return "Готов к работе" + (f" · в очереди {queued}" if queued else "")
+    j = active[0]
+    title = (j.title or j.id)[:40]
+    what = "скачиваю" if j.status == "downloading" else f"распознаю {round(j.progress() * 100)}%"
+    return f"{what}: {title}" + (f" (+{queued} в очереди)" if queued else "")
+
+
+def main():
+    global PUBLIC
+    try:
+        PUBLIC = public_root()
+    except Exception as e:
+        print(f"[tray] не удалось скопировать расширение: {e}", flush=True)
+    try:
+        httpd = server.start(preload=True)
+    except OSError:
+        # порт занят — значит, уже запущены (второй клик по ярлыку)
+        open_guide()
+        return
+
+    first_run_flag = server.DATA / ".first-run-done"
+    if not first_run_flag.exists():
+        try:
+            set_autostart(True)  # по умолчанию запускаемся вместе с системой
+        except Exception as e:
+            print(f"[tray] автозапуск не включён: {e}", flush=True)
+
+    icon_path = ROOT / "extension" / "icons" / "icon128.png"
+    image = Image.open(icon_path) if icon_path.exists() else Image.new("RGB", (64, 64), "#1a5fb4")
+
+    def toggle_autostart(icon, item):
+        set_autostart(not autostart_enabled())
+
+    def quit_app(icon, item):
+        icon.stop()
+        httpd.shutdown()
+        os._exit(0)  # фоновые потоки (распознавание) не ждём: прогресс уже на диске
+
+    def remote_shutdown():
+        icon.stop()
+        httpd.shutdown()
+        os._exit(0)
+
+    server.on_shutdown = remote_shutdown
+
+    menu = pystray.Menu(
+        pystray.MenuItem(lambda item: status_text(), None, enabled=False),
+        pystray.MenuItem(lambda item: f"{server.MODEL_NAME.split('/')[-1]} · {server.DEVICE_INFO}",
+                         None, enabled=False),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Как подключить расширение к Chrome", open_guide, default=True),
+        pystray.MenuItem("Открыть папку расширения", lambda *_: open_path(PUBLIC / "extension")),
+        pystray.MenuItem("Открыть папку с субтитрами", lambda *_: open_path(server.CACHE)),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Запускать при входе в систему", toggle_autostart,
+                         checked=lambda item: autostart_enabled()),
+        pystray.MenuItem("Выход", quit_app),
+    )
+    icon = pystray.Icon(APP_NAME, image, "Srpski titlovi", menu)
+
+    def updater():
+        last = None
+        while True:
+            text = status_text()
+            if text != last:
+                icon.title = f"Srpski titlovi — {text}"[:127]
+                try:
+                    icon.update_menu()
+                except Exception:
+                    pass
+                last = text
+            time.sleep(2)
+
+    def on_ready(icon):
+        icon.visible = True
+        threading.Thread(target=updater, daemon=True).start()
+        if not first_run_flag.exists():
+            first_run_flag.touch()
+            try:
+                icon.notify("Сервер субтитров запущен. Осталось подключить расширение к Chrome.",
+                            "Srpski titlovi")
+            except Exception:
+                pass
+            open_guide()
+
+    if sys.platform == "darwin":
+        # только значок в строке меню, без иконки в Dock
+        from AppKit import NSApplication
+        NSApplication.sharedApplication().setActivationPolicy_(1)
+
+    icon.run(setup=on_ready)
+
+
+if __name__ == "__main__":
+    main()

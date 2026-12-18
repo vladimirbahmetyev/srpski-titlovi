@@ -14,11 +14,28 @@
     if (changes.fontSize && session) session.layoutKey = '';
   });
 
-  const send = (msg) =>
-    chrome.runtime.sendMessage(msg).then((r) => {
+  // Ошибки связи со страницей расширения (не с сервером).
+  class LinkError extends Error {}
+  const contextGone = () => !chrome.runtime?.id; // расширение перезагрузили — этот скрипт «осиротел»
+
+  // Запрос через background. Сбой канала (Chrome усыпил/перезапустил service worker)
+  // повторяем; ответ сервера с ошибкой — не повторяем.
+  async function send(msg, tries = 3) {
+    for (let i = 0; ; i++) {
+      if (contextGone()) throw new LinkError('Расширение перезагружено — обновите страницу (F5)');
+      let r;
+      try {
+        r = await chrome.runtime.sendMessage(msg);
+      } catch (e) {
+        if (contextGone()) throw new LinkError('Расширение перезагружено — обновите страницу (F5)');
+        if (i + 1 >= tries) throw new LinkError(e.message || String(e));
+        await new Promise((res) => setTimeout(res, 500 * (i + 1)));
+        continue;
+      }
       if (!r?.ok) throw new Error(r?.error || 'нет ответа от расширения');
       return r.data;
-    });
+    }
+  }
 
   // ------------------------------------------------------------ выбор плеера
 
@@ -132,10 +149,12 @@
       this.jobId = null;
       this.cues = [];
       this.received = 0;
-      this.status = 'queued';
+      this.status = 'starting'; // ждём ответа сервера (он узнаёт у сайта данные видео)
+      this.progress = 0;
+      this.pollErrors = 0;
       this.shownCue = null;
       this.cueEl.textContent = '';
-      this.setBadge('Готовлю субтитры…');
+      this.setBadge('Связываюсь с сервером…');
       clearTimeout(this.timer);
       const url = this.url;
       try {
@@ -144,7 +163,11 @@
         this.jobId = job.id;
         this.poll();
       } catch (e) {
-        if (url === this.url) this.fail(e);
+        if (!this.alive || url !== this.url) return;
+        // сервер ещё не запущен / связь моргнула — ждём и пробуем снова
+        const retry = !contextGone() && (e instanceof LinkError || /Failed to fetch|NetworkError/i.test(e.message));
+        this.fail(e, retry);
+        if (retry) this.timer = setTimeout(() => this.alive && url === this.url && this.begin(), 3000);
       }
     }
 
@@ -157,12 +180,19 @@
         this.received = d.total;
         this.status = d.status;
         this.progress = d.progress;
+        this.pollErrors = 0;
         if (d.segments.length) this.addCues(d.segments);
         if (d.status === 'error') return this.fail(new Error(d.error));
         this.updateBadge();
         if (d.status !== 'done') this.timer = setTimeout(() => this.poll(), POLL_MS);
       } catch (e) {
-        this.fail(e);
+        if (!this.alive || id !== this.jobId) return;
+        // сервер перезапустили и он забыл задачу — поставить заново
+        if (/нет такой задачи/.test(e.message)) return this.begin();
+        // временный сбой (сервер перезапускается, service worker уснул) — пробуем ещё
+        const retry = !contextGone() && ++this.pollErrors <= 20;
+        this.fail(e, retry);
+        if (retry) this.timer = setTimeout(() => this.poll(), POLL_MS * 2);
       }
     }
 
@@ -233,9 +263,11 @@
     }
 
     updateBadge() {
+      if (this.status === 'error') return; // текст ошибки уже показан
       if (this.status === 'done') return this.setBadge('');
+      if (this.status === 'starting') return this.setBadge('Связываюсь с сервером…');
       if (this.status === 'downloading') return this.setBadge('Скачиваю аудио…');
-      if (this.status === 'queued') return this.setBadge('В очереди…');
+      if (this.status === 'queued') return this.setBadge('Жду, пока распознается другое видео…');
       const pct = Math.round((this.progress || 0) * 100);
       // пока нет ни одного субтитра — показываем крупно, потом маленьким значком в углу
       this.setBadge(`Распознаю… ${pct}%`, this.cues.length === 0);
@@ -247,11 +279,14 @@
       this.badge.classList.toggle('sst-badge-loud', loud);
     }
 
-    fail(e) {
+    fail(e, retrying = false) {
       const msg = String(e.message || e);
       const offline = /Failed to fetch|NetworkError/i.test(msg);
-      this.status = 'error';
-      this.setBadge(offline ? 'Сервер субтитров не запущен (server/start-server.bat)' : 'Ошибка: ' + msg, true);
+      let text = offline ? 'Сервер субтитров не запущен (server/start-server.bat)'
+        : e instanceof LinkError ? msg : 'Ошибка: ' + msg;
+      if (retrying) text += ' · пробую снова…';
+      else this.status = 'error';
+      this.setBadge(text, true);
     }
 
     destroy() {
@@ -301,6 +336,7 @@
         if (!session) return false; // отвечает только фрейм с активными субтитрами
         reply({
           active: true,
+          jobId: session.jobId,
           status: session.status,
           progress: session.progress || 0,
           cues: session.cues.length,

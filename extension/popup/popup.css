@@ -1,0 +1,32 @@
+body { width: 340px; margin: 0; padding: 12px; font: 13px/1.4 system-ui, sans-serif; color: #202124; }
+header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+h1 { font-size: 16px; margin: 0; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #5f6368; margin: 14px 0 6px; }
+button { width: 100%; padding: 8px; margin-bottom: 6px; cursor: pointer; font: inherit;
+  border: 0; border-radius: 6px; background: #1a73e8; color: #fff; }
+button:hover { background: #1765cc; }
+button.secondary { background: #eee; color: #222; }
+button.secondary:hover { background: #ddd; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 8px 0; }
+.status { padding: 6px 8px; margin-bottom: 8px; border-radius: 6px; background: #f1f3f4; }
+.status.ok { background: #e6f4ea; color: #137333; }
+.status.bad { background: #fce8e6; color: #c5221f; }
+.hint { color: #666; font-size: 12px; min-height: 1em; }
+select, input[type=range] { width: 160px; }
+code { background: #f1f3f4; padding: 0 3px; border-radius: 3px; }
+
+.jobs { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.job { padding: 7px 8px; border-radius: 6px; margin-bottom: 4px; background: #f8f9fa; }
+.job.current { background: #e8f0fe; outline: 1px solid #aecbfa; }
+.job-title { display: block; color: inherit; text-decoration: none; font-weight: 500;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.job-title:hover { text-decoration: underline; }
+.job-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 3px;
+  font-size: 12px; color: #5f6368; }
+.job-state.active { color: #1a73e8; }
+.job-state.done { color: #137333; }
+.job-state.error { color: #c5221f; }
+.bar { height: 4px; margin-top: 5px; border-radius: 2px; background: #dadce0; overflow: hidden; }
+.bar > i { display: block; height: 100%; background: #1a73e8; transition: width .4s; }
+.job.done .bar { display: none; }
+.job.error .bar > i { background: #c5221f; }

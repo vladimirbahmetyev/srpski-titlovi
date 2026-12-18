@@ -2,8 +2,11 @@
 
 API (только 127.0.0.1):
   GET  /health
+  GET  /jobs            -> список видео: активные и готовые из кэша
   POST /jobs            {"url": "...", "start": 123.4}  -> {"id", "status", ...}
   POST /jobs/<id>/focus  {"start": 123.4}  -> сменить приоритет после перемотки
+  POST /shutdown        -> выключиться (установщик при обновлении)
+  Все POST — только с Content-Type: application/json.
   GET  /jobs/<id>?from=0&script=latin|cyrillic|original
 """
 
@@ -22,41 +25,59 @@ from urllib.parse import parse_qs, urlparse
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("SUBS_PORT", "8765"))
-MODEL_NAME = os.environ.get("WHISPER_MODEL", "large-v3")
 LANGUAGE = os.environ.get("WHISPER_LANG", "sr")
-CACHE = Path(__file__).parent / "cache"
 CHUNK = 90.0      # секунд аудио за один проход: после перемотки переключаемся быстро
 TAIL = 2.0        # хвост куска отбрасываем, чтобы не резать фразы на стыке
 SR = 16000
-
-CACHE.mkdir(exist_ok=True)
-
-
-def add_cuda_dll_dirs():
-    """cuBLAS / cuDNN из pip-пакетов nvidia-* делаем видимыми для ctranslate2 на Windows."""
-    if sys.platform != "win32":
-        return
-    try:
-        import nvidia  # namespace package
-    except ImportError:
-        return
-    for base in nvidia.__path__:
-        for sub in Path(base).iterdir():
-            bin_dir = sub / "bin"
-            if bin_dir.is_dir():
-                os.add_dll_directory(str(bin_dir))
-                os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ["PATH"]
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # не мигать окнами консоли на Windows
 
 
-add_cuda_dll_dirs()
+def data_dir():
+    if os.environ.get("SUBS_DATA"):
+        return Path(os.environ["SUBS_DATA"])
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "SrpskiTitlovi"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "SrpskiTitlovi"
+    return Path.home() / ".local" / "share" / "SrpskiTitlovi"
 
-import yt_dlp  # noqa: E402
+
+DATA = data_dir()
+CACHE = DATA / "cache"
+CACHE.mkdir(parents=True, exist_ok=True)
+
+import engines  # noqa: E402  (до numpy/ctranslate2: на Windows подключает DLL CUDA)
+
+ENGINE, MODEL_NAME, COMPUTE_TYPE, DEVICE_INFO = engines.detect()
+
 import numpy as np  # noqa: E402
-from faster_whisper import WhisperModel  # noqa: E402
+import yt_dlp  # noqa: E402
 
-FFMPEG = shutil.which("ffmpeg")
+
+def _bin_near_python(name):
+    """Исполняемый файл из того же окружения (пакеты deno/ffmpeg ставятся туда)."""
+    for d in (Path(sys.executable).parent, Path(sys.executable).parent / "Scripts"):
+        for n in (name, name + ".exe"):
+            if (d / n).exists():
+                return str(d / n)
+    return shutil.which(name)
+
+
+def find_ffmpeg():
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return shutil.which("ffmpeg")
+
+
+FFMPEG = find_ffmpeg()
 if not FFMPEG:
-    sys.exit("Нужен ffmpeg в PATH: https://www.gyan.dev/ffmpeg/builds/")
+    sys.exit("Не найден ffmpeg (pip install imageio-ffmpeg)")
+
+# yt-dlp нужен JavaScript-движок для YouTube: deno из pip-пакета, иначе node
+_deno = _bin_near_python("deno")
+JS_RUNTIMES = {"deno": {"path": _deno}} if _deno else {"node": {}}
 
 
 def decode_audio(path, sampling_rate=16000):
@@ -64,7 +85,7 @@ def decode_audio(path, sampling_rate=16000):
     out = subprocess.run(
         [FFMPEG, "-nostdin", "-v", "error", "-i", str(path),
          "-ac", "1", "-ar", str(sampling_rate), "-f", "f32le", "-"],
-        capture_output=True, check=True,
+        capture_output=True, check=True, creationflags=NO_WINDOW,
     ).stdout
     return np.frombuffer(out, dtype=np.float32)
 
@@ -95,18 +116,22 @@ def to_script(text, script):
 
 _model = None
 _model_lock = threading.Lock()
+model_state = {"state": "not_loaded", "error": None}  # not_loaded | loading | ready | error
 
 
 def get_model():
     global _model
     with _model_lock:
         if _model is None:
+            model_state.update(state="loading", error=None)
+            print(f"[model] загружаю {MODEL_NAME} ({ENGINE}, {DEVICE_INFO})…", flush=True)
             try:
-                _model = WhisperModel(MODEL_NAME, device="cuda", compute_type="float16")
-                print(f"[model] {MODEL_NAME} на GPU", flush=True)
-            except Exception as e:  # нет CUDA — работаем на CPU, медленно
-                print(f"[model] GPU недоступен ({e}), перехожу на CPU", flush=True)
-                _model = WhisperModel(MODEL_NAME, device="cpu", compute_type="int8")
+                _model = engines.create(ENGINE, MODEL_NAME, COMPUTE_TYPE)
+            except Exception as e:
+                model_state.update(state="error", error=str(e))
+                raise
+            model_state["state"] = "ready"
+            print("[model] готова", flush=True)
         return _model
 
 
@@ -124,6 +149,7 @@ class Job:
         self.duration = None
         self.segments = []      # в порядке появления
         self.covered = []       # [[a, b], ...] уже распознанные интервалы
+        self.updated = time.time()
         self.lock = threading.Lock()
 
     # --- покрытие
@@ -164,6 +190,13 @@ class Job:
             return 0.0
         return min(1.0, sum(b - a for a, b in self.covered) / self.duration)
 
+    def summary(self):
+        return {
+            "id": self.id, "url": self.url, "title": self.title, "status": self.status,
+            "error": self.error, "duration": self.duration,
+            "progress": round(self.progress(), 4), "updated": self.updated,
+        }
+
     def to_json(self, frm=0, script="latin"):
         with self.lock:
             segs = [
@@ -194,7 +227,7 @@ def ydl_opts(**extra):
         "noplaylist": True,
         "format": "bestaudio/best",
         "outtmpl": str(CACHE / "%(extractor)s-%(id)s.%(ext)s"),
-        "js_runtimes": {"node": {}},
+        "js_runtimes": JS_RUNTIMES,
     }
     opts.update(extra)
     return opts
@@ -213,27 +246,132 @@ def transcript_path(jid):
     return CACHE / f"{jid}.json"
 
 
+def save_progress(job, complete=False):
+    """Пишем на диск после каждого куска: перезапуск сервера не теряет работу."""
+    with job.lock:
+        data = {"url": job.url, "title": job.title, "duration": job.duration,
+                "complete": complete, "covered": job.covered,
+                "segments": sorted(job.segments, key=lambda x: x["start"])}
+    path = transcript_path(job.id)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
+    os.replace(tmp, path)  # атомарно: файл никогда не бывает недописанным
+
+
+def load_saved(job):
+    """Подхватить сохранённое. True — видео уже распознано полностью."""
+    path = transcript_path(job.id)
+    if not path.exists():
+        return False
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        return False
+    job.title = job.title or data.get("title")
+    job.duration = data.get("duration") or job.duration
+    job.segments = data.get("segments", [])
+    complete = data.get("complete", True)  # старые файлы писались только готовыми
+    job.covered = [[0.0, job.duration]] if complete else data.get("covered", [])
+    if complete:
+        job.status = "done"
+    return complete
+
+
+def quick_job_id(url):
+    """id для YouTube без похода в сеть (для готовых видео — мгновенный ответ)."""
+    u = urlparse(url)
+    host = (u.hostname or "").lower()
+    vid = None
+    if host.endswith("youtube.com"):
+        vid = parse_qs(u.query).get("v", [None])[0]
+        m = re.match(r"/(?:embed|shorts|live)/([\w-]{6,})", u.path)
+        vid = vid or (m and m.group(1))
+    elif host == "youtu.be":
+        vid = u.path.strip("/").split("/")[0] or None
+    return f"youtube-{vid.lower()}" if vid else None
+
+
+def resume_unfinished():
+    """При старте сервера: незаконченные видео снова в очередь."""
+    for f in sorted(CACHE.glob("*.json"), key=lambda f: f.stat().st_mtime):
+        try:
+            data = json.loads(f.read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        if data.get("complete", True) or not data.get("url"):
+            continue
+        job = Job(f.stem, data["url"], 0)
+        job._info = None  # данные видео запросим заново при скачивании
+        load_saved(job)
+        jobs[job.id] = job
+        print(f"[resume] {job.id}: {job.title} ({round(job.progress() * 100)}%)", flush=True)
+
+
+_disk_meta = {}  # имя файла -> (mtime, сводка), чтобы не перечитывать JSON каждый раз
+
+
+def list_jobs(limit=30):
+    with jobs_lock:
+        items = {j.id: j.summary() for j in jobs.values()}
+    for f in CACHE.glob("*.json"):
+        jid = f.stem
+        if jid in items:
+            continue
+        mtime = f.stat().st_mtime
+        cached = _disk_meta.get(f.name)
+        if not cached or cached[0] != mtime:
+            try:
+                d = json.loads(f.read_text("utf-8"))
+            except (OSError, ValueError):
+                continue
+            done = d.get("complete", True)
+            cov = sum(b - a for a, b in d.get("covered", []))
+            cached = (mtime, {"id": jid, "url": d.get("url"), "title": d.get("title"),
+                              "status": "done" if done else "paused", "error": None,
+                              "duration": d.get("duration"),
+                              "progress": 1.0 if done else round(cov / (d.get("duration") or 1), 4),
+                              "updated": mtime})
+            _disk_meta[f.name] = cached
+        items[jid] = cached[1]
+    active = {"downloading": 0, "transcribing": 0, "queued": 1}
+    return sorted(items.values(),
+                  key=lambda j: (active.get(j["status"], 2), -j["updated"]))[:limit]
+
+
 def submit(url, start):
+    start = max(0.0, float(start or 0))
+    # быстрый путь: видео уже в памяти или полностью готово на диске — без сети
+    qid = quick_job_id(url)
+    if qid:
+        with jobs_lock:
+            job = jobs.get(qid)
+            if job and job.status != "error":
+                job.focus = start
+                job.updated = time.time()
+                with work_cv:
+                    work_cv.notify_all()
+                return job
+        if not job:
+            probe = Job(qid, url, start)
+            if load_saved(probe):
+                with jobs_lock:
+                    jobs.setdefault(qid, probe)
+                    return jobs[qid]
+
     jid, info = job_id_for(url)
     with jobs_lock:
         job = jobs.get(jid)
         if job and job.status == "error":
             job = None  # повторная попытка после ошибки
         if job:
-            job.focus = max(0.0, float(start or 0))  # перемотка: сменить приоритет
+            job.focus = start  # перемотка: сменить приоритет
+            job.updated = time.time()
         else:
             job = Job(jid, url, start)
             job.title = info.get("title")
             job.duration = info.get("duration")
-            saved = transcript_path(jid)
-            if saved.exists():
-                data = json.loads(saved.read_text("utf-8"))
-                job.segments = data["segments"]
-                job.duration = data["duration"]
-                job.covered = [[0.0, job.duration]]
-                job.status = "done"
-            else:
-                job._info = info
+            job._info = info
+            load_saved(job)  # полностью готово -> done, частично -> продолжим с места
             jobs[jid] = job
     with work_cv:
         work_cv.notify_all()
@@ -242,8 +380,12 @@ def submit(url, start):
 
 def download(job):
     job.status = "downloading"
+    job.updated = time.time()
     with yt_dlp.YoutubeDL(ydl_opts()) as ydl:
-        info = ydl.process_ie_result(job._info, download=True)
+        if job._info is None:
+            info = ydl.extract_info(job.url, download=True)
+        else:
+            info = ydl.process_ie_result(job._info, download=True)
     path = info["requested_downloads"][0]["filepath"]
     audio = decode_audio(path, sampling_rate=SR)
     job.duration = len(audio) / SR
@@ -289,6 +431,7 @@ def split_cues(seg, offset):
 def run_job(job):
     path, audio = download(job)
     job.status = "transcribing"
+    job.updated = time.time()
     model = get_model()
     while True:
         with job.lock:
@@ -299,14 +442,7 @@ def run_job(job):
         end = min(p + CHUNK, limit)
         is_edge = end >= limit  # дальше уже распознано или конец файла
         piece = audio[int(p * SR): int(end * SR)]
-        segments, _ = model.transcribe(
-            piece,
-            language=LANGUAGE,
-            beam_size=5,
-            vad_filter=True,
-            condition_on_previous_text=False,
-            word_timestamps=True,
-        )
+        segments = model.transcribe(piece, LANGUAGE)
         done_to = p
         for s in segments:
             a, b = p + s.start, p + s.end
@@ -323,14 +459,12 @@ def run_job(job):
             done_to = max(done_to, end - TAIL) if done_to <= p else done_to
         with job.lock:
             job.mark(p, max(done_to, p + 0.5))
+        save_progress(job)
     with job.lock:
         job.segments.sort(key=lambda s: s["start"])
-        job.status = "done"
-        transcript_path(job.id).write_text(
-            json.dumps({"url": job.url, "title": job.title, "duration": job.duration,
-                        "segments": job.segments}, ensure_ascii=False),
-            "utf-8",
-        )
+    save_progress(job, complete=True)
+    job.status = "done"
+    job.updated = time.time()
     try:
         os.remove(path)
     except OSError:
@@ -356,6 +490,7 @@ def worker():
             traceback.print_exc()
             job.status = "error"
             job.error = str(e)
+            job.updated = time.time()
 
 
 # ---------------------------------------------------------------- HTTP
@@ -374,7 +509,12 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         if u.path == "/health":
-            return self.send(200, {"ok": True, "model": MODEL_NAME, "language": LANGUAGE})
+            return self.send(200, {"ok": True, "model": MODEL_NAME.split("/")[-1], "engine": ENGINE,
+                                   "device": DEVICE_INFO, "language": LANGUAGE,
+                                   "model_state": model_state["state"],
+                                   "model_error": model_state["error"]})
+        if u.path == "/jobs":
+            return self.send(200, {"jobs": list_jobs()})
         m = re.fullmatch(r"/jobs/([\w.-]+)", u.path)
         if m:
             job = jobs.get(m.group(1))
@@ -387,6 +527,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        # Только JSON: такой запрос чужой сайт не отправит без CORS-разрешения,
+        # а мы его не даём. Расширение (host_permissions) и установщик — могут.
+        if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+            return self.send(415, {"error": "нужен Content-Type: application/json"})
+        if path == "/shutdown":
+            self.send(200, {"ok": True})
+            threading.Thread(target=on_shutdown, daemon=True).start()
+            return
         m = re.fullmatch(r"/jobs/([\w.-]+)/focus", path)
         if m:
             job = jobs.get(m.group(1))
@@ -408,12 +556,37 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def main():
+def on_shutdown():
+    """Заменяется треем; без трея — просто выходим."""
+    os._exit(0)
+
+
+def start(preload=True):
+    """Запустить сервер в фоновых потоках. Возвращает объект сервера (для shutdown)."""
+    resume_unfinished()
     threading.Thread(target=worker, daemon=True).start()
-    if "--preload" in sys.argv:
-        threading.Thread(target=get_model, daemon=True).start()
-    print(f"Сервер субтитров: http://{HOST}:{PORT}  (модель {MODEL_NAME}, язык {LANGUAGE})", flush=True)
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    if preload:
+        def _preload():
+            try:
+                get_model()
+            except Exception:
+                traceback.print_exc()
+        threading.Thread(target=_preload, daemon=True).start()
+    httpd = ThreadingHTTPServer((HOST, PORT), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    print(f"Сервер субтитров: http://{HOST}:{PORT}  ({MODEL_NAME}, {DEVICE_INFO}, язык {LANGUAGE})",
+          flush=True)
+    print(f"Данные: {DATA}", flush=True)
+    return httpd
+
+
+def main():
+    start(preload="--no-preload" not in sys.argv)
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":

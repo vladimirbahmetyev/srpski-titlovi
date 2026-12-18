@@ -1,0 +1,31 @@
+[project]
+name = "srpski-titlovi-server"
+version = "0.3.0"
+description = "Локальный сервер субтитров: yt-dlp + Whisper"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "yt-dlp[default]>=2026.12.12",
+    "imageio-ffmpeg>=0.8",   # ffmpeg без ручной установки
+    "deno>=2.3",             # JavaScript-движок для yt-dlp (YouTube)
+    "numpy",
+    "pystray>=0.19",         # иконка в трее / строке меню
+    "pillow",
+    # Mac на Apple Silicon — MLX (GPU чипа M), остальные — faster-whisper (CTranslate2)
+    "mlx-whisper>=0.4; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "faster-whisper==1.2.1; sys_platform != 'darwin' or platform_machine != 'arm64'",
+]
+
+[project.optional-dependencies]
+# библиотеки CUDA для видеокарт NVIDIA (Windows/Linux), ~1 ГБ — ставятся только при наличии NVIDIA
+cuda = [
+    "nvidia-cublas-cu12; sys_platform != 'darwin'",
+    "nvidia-cudnn-cu12==9.*; sys_platform != 'darwin'",
+]
+
+[tool.uv]
+package = false
+# версии подбираются так, чтобы у всех пакетов были готовые сборки под эти системы
+required-environments = [
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+]

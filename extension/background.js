@@ -15,6 +15,7 @@ async function call(path, body) {
 
 const handlers = {
   health: () => call('/health'),
+  list: () => call('/jobs'),
   start: ({ url, start }) => call('/jobs', { url, start }),
   focus: ({ id, start }) => call(`/jobs/${encodeURIComponent(id)}/focus`, { start }),
   poll: ({ id, from, script }) =>

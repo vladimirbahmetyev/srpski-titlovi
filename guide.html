@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Srpski titlovi — подключение к Chrome</title>
+<style>
+  :root { --blue: #1a5fb4; --red: #d62839; --bg: #f6f7f9; --card: #fff; --text: #1f2328; --muted: #5f6368; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #16181c; --card: #1f2227; --text: #e8eaed; --muted: #9aa0a6; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 60px; }
+  header { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
+  header img { width: 56px; height: 56px; }
+  h1 { margin: 0; font-size: 28px; }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+  ol { list-style: none; padding: 0; margin: 0; counter-reset: step; }
+  li { counter-increment: step; background: var(--card); border-radius: 12px;
+    padding: 18px 20px 18px 64px; margin-bottom: 12px; position: relative;
+    box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  li::before { content: counter(step); position: absolute; left: 18px; top: 18px;
+    width: 30px; height: 30px; border-radius: 50%; background: var(--blue); color: #fff;
+    display: grid; place-items: center; font-weight: 600; }
+  li b { display: block; margin-bottom: 4px; }
+  .copy { display: flex; gap: 8px; margin-top: 8px; }
+  .copy code { flex: 1; padding: 8px 10px; border-radius: 8px; background: var(--bg);
+    font: 14px/1.4 ui-monospace, Consolas, monospace; overflow-x: auto; white-space: nowrap; }
+  button { border: 0; border-radius: 8px; padding: 8px 14px; background: var(--blue);
+    color: #fff; font: inherit; font-size: 14px; cursor: pointer; }
+  button.done { background: #137333; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .note { border-left: 4px solid var(--red); background: var(--card); border-radius: 8px;
+    padding: 12px 16px; margin-top: 24px; }
+  kbd { padding: 1px 6px; border-radius: 4px; border: 1px solid var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="extension/icons/icon128.png" alt="">
+    <h1>Srpski titlovi</h1>
+  </header>
+  <p class="lead">Сервер уже работает (значок в трее рядом с часами / в строке меню).
+    Осталось один раз подключить расширение к Google Chrome — это 2 минуты.</p>
+
+  <ol>
+    <li>
+      <b>Откройте страницу расширений Chrome</b>
+      Скопируйте адрес и вставьте его в адресную строку Chrome.
+      <div class="copy"><code>chrome://extensions</code><button data-copy="chrome://extensions">Скопировать</button></div>
+    </li>
+    <li>
+      <b>Включите «Режим разработчика»</b>
+      Переключатель в правом верхнем углу страницы.
+    </li>
+    <li>
+      <b>Нажмите «Загрузить распакованное расширение»</b>
+      и выберите эту папку (можно вставить путь в окно выбора папки):
+      <div class="copy"><code id="extPath">…</code><button id="copyPath">Скопировать</button></div>
+    </li>
+    <li>
+      <b>Закрепите значок</b>
+      Нажмите на значок пазла 🧩 справа от адресной строки и на булавку рядом с «Srpski titlovi».
+    </li>
+    <li>
+      <b>Пользуйтесь</b>
+      Откройте видео (например, на YouTube), нажмите на значок расширения → «Выбрать плеер»
+      и кликните по видео. Или просто нажмите <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> на странице.
+      <p class="muted">Первые субтитры появятся через 10–30 секунд, дальше — без задержки.
+        Готовые субтитры сохраняются: при повторном просмотре они появятся сразу.</p>
+    </li>
+  </ol>
+
+  <div class="note">
+    Открытые до установки вкладки нужно обновить (<kbd>F5</kbd>), чтобы расширение на них заработало.
+    Если Chrome при запуске предупредит о расширениях в режиме разработчика — это нормально, нажмите «Сохранить».
+  </div>
+</main>
+<script>
+  // путь к папке extension рядом с этим файлом
+  let p = decodeURIComponent(location.pathname).replace(/\/[^/]*$/, '/extension');
+  if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1).replace(/\//g, '\\');  // Windows
+  document.getElementById('extPath').textContent = p;
+  document.getElementById('copyPath').dataset.copy = p;
+
+  for (const b of document.querySelectorAll('button[data-copy]')) {
+    b.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(b.dataset.copy); }
+      catch { const r = document.createRange(); r.selectNode(b.previousElementSibling);
+        getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); }
+      b.textContent = 'Скопировано ✓'; b.classList.add('done');
+      setTimeout(() => { b.textContent = 'Скопировать'; b.classList.remove('done'); }, 2000);
+    });
+  }
+</script>
+</body>
+</html>

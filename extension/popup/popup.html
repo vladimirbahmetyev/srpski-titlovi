@@ -5,14 +5,22 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <h1>Srpski titlovi</h1>
+  <header>
+    <img src="../icons/icon32.png" alt="" width="24" height="24">
+    <h1>Srpski titlovi</h1>
+  </header>
 
-  <div id="server" class="row status">Проверяю сервер…</div>
+  <div id="server" class="status">Проверяю сервер…</div>
 
   <button id="pick">Выбрать плеер</button>
-  <button id="stop" class="secondary" hidden>Выключить субтитры</button>
+  <button id="stop" class="secondary" hidden>Выключить субтитры на вкладке</button>
   <div id="tab" class="hint">Или Alt+Shift+S на странице</div>
 
+  <h2>Видео</h2>
+  <ul id="jobs" class="jobs"></ul>
+  <div id="jobsEmpty" class="hint" hidden>Пока ни одного видео</div>
+
+  <h2>Настройки</h2>
   <label class="row">Алфавит
     <select id="script">
       <option value="latin">Latinica</option>
