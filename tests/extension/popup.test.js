@@ -132,6 +132,33 @@ test('удаление не удалось — видео остаётся, по
   assert.equal(p.item('done1').classList.contains('busy'), false);
 });
 
+test('«↻ заново»: подтверждение, запрос, вкладка сбрасывает субтитры', async (t) => {
+  const p = popup({ handlers: { redo: () => ({ ok: true, data: { id: 'done1', status: 'queued' } }) } });
+  t.after(p.dispose);
+  const redoBtn = () => p.item('done1')?.querySelector('button.redo');
+  await until(redoBtn, 'кнопка «заново»');
+  assert.equal(redoBtn().textContent, '↻');
+
+  redoBtn().click();
+  assert.equal(redoBtn().textContent, 'Заново?');
+  assert.equal(p.sent.filter((m) => m.type === 'redo').length, 0, 'первый клик ничего не делает');
+
+  redoBtn().click();
+  await until(() => p.sent.some((m) => m.type === 'redo'), 'запрос «заново»');
+  assert.deepEqual(p.sent.find((m) => m.type === 'redo'), { type: 'redo', id: 'done1' });
+  await until(() => p.toTab.some((m) => m.type === 'resumed' && m.id === 'done1'), 'вкладка узнала');
+});
+
+test('подтверждения «заново» и «удалить» не висят одновременно', async (t) => {
+  const p = popup();
+  t.after(p.dispose);
+  await until(() => p.delBtn('done1'), 'кнопки');
+  p.item('done1').querySelector('button.redo').click();
+  p.delBtn('done1').click();
+  assert.equal(p.delBtn('done1').textContent, 'Точно удалить?');
+  assert.equal(p.item('done1').querySelector('button.redo').textContent, '↻');
+});
+
 test('«Продолжить» у видео без вкладки — распознавать в фоне', async (t) => {
   const p = popup({ handlers: { start: () => ({ ok: true, data: { id: 'paused1' } }) } });
   t.after(p.dispose);

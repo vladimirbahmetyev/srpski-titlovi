@@ -37,6 +37,7 @@ const handlers = {
   detach: ({ id }) => call(`/jobs/${encodeURIComponent(id)}/detach`, {}),
   delete: ({ id }) => call(`/jobs/${encodeURIComponent(id)}/delete`, {}),
   stop: ({ id }) => call(`/jobs/${encodeURIComponent(id)}/stop`, {}),
+  redo: ({ id }) => call(`/jobs/${encodeURIComponent(id)}/redo`, {}),
   focus: ({ id, start }) => call(`/jobs/${encodeURIComponent(id)}/focus`, { start }),
   poll: ({ id, from, script }) =>
     call(`/jobs/${encodeURIComponent(id)}?from=${from}&script=${script}`),

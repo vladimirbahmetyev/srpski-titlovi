@@ -255,3 +255,70 @@ def test_stopped_and_complete_not_resumed(api):
     assert "youtube-stopped" not in server.jobs and "youtube-done" not in server.jobs
     statuses = {j["id"]: j["status"] for j in api.get("/jobs")[1]["jobs"]}
     assert statuses == {"youtube-stopped": "stopped", "youtube-done": "done"}
+
+
+# ---------------------------------------------------------------- пропуски и «распознать заново»
+
+def test_stretched_word_is_retranscribed(api, monkeypatch):
+    """Whisper растянул слово на 15 с (речь пропала) — это место распознаётся заново."""
+    from types import SimpleNamespace as NS
+    pieces = []
+
+    def transcribe(audio, language):
+        length = len(audio) / server.SR
+        pieces.append(round(length))
+        if len(pieces) == 1:
+            yield NS(start=0.0, end=25.0, text=" jedan dva", no_speech_prob=0.0, avg_logprob=-0.1,
+                     words=[NS(word=" jedan", start=0.5, end=1.0), NS(word=" dva", start=10.0, end=25.0)])
+        else:
+            yield NS(start=0.0, end=length, text=" ponovo", words=None, no_speech_prob=0.0,
+                     avg_logprob=-0.1)
+
+    monkeypatch.setattr(api.model, "transcribe", transcribe)
+    jid = start(api, "VidStretch01", duration=30)
+    wait_status(api, jid, "done")
+    texts = [s["text"] for s in api.get(f"/jobs/{jid}")[1]["segments"]]
+    assert pieces == [30, 20]            # второй кусок — с 10 с, где начиналось растянутое слово
+    assert texts == ["jedan", "ponovo"]  # «dva» на 15 с выброшено
+
+
+def test_redo_done_video_starts_over(api):
+    jid = start(api, "VidRedo00001", duration=20)
+    wait_status(api, jid, "done")
+    first = api.get(f"/jobs/{jid}")[1]["epoch"]
+    code, data = api.post(f"/jobs/{jid}/redo")
+    assert code == 200 and data["id"] == jid and data["status"] != "done"
+    wait_status(api, jid, "done")
+    again = api.get(f"/jobs/{jid}")[1]
+    assert again["epoch"] != first             # вкладка перекачает субтитры с начала
+    assert again["total"] > 0 and cache_files(jid)
+    assert api.videos.downloads.count("VidRedo00001") == 2
+
+
+def test_redo_during_transcription_keeps_new_files(api):
+    """Прежний проход, уходя, стирает файлы видео — он не должен стереть уже новые."""
+    api.model.delay = 0.02
+    jid = start(api, "VidRedo00002", duration=120)
+    wait_status(api, jid, "transcribing")
+    assert api.post(f"/jobs/{jid}/redo")[0] == 200
+    api.model.delay = 0.0
+    wait_status(api, jid, "done")
+    assert f"{jid}.json" in cache_files(jid)
+    assert api.get(f"/jobs/{jid}")[1]["progress"] == 1.0
+
+
+def test_redo_from_disk_after_restart(api):
+    """Видео есть только на диске (сервер перезапускали) — «заново» берёт адрес оттуда."""
+    jid = "youtube-vidredo00003"
+    api.videos.add("VidRedo00003", 20)
+    (server.CACHE / f"{jid}.json").write_text(json.dumps({
+        "url": "https://www.youtube.com/watch?v=VidRedo00003", "title": "x", "duration": 20,
+        "complete": True, "segments": [{"start": 1, "end": 2, "text": "staro"}],
+    }), "utf-8")
+    assert api.post(f"/jobs/{jid}/redo")[0] == 200
+    wait_status(api, jid, "done")
+    assert "staro" not in [s["text"] for s in api.get(f"/jobs/{jid}")[1]["segments"]]
+
+
+def test_redo_unknown_404(api):
+    assert api.post("/jobs/youtube-nope/redo")[0] == 404

@@ -8,6 +8,7 @@ API (только 127.0.0.1):
   POST /jobs/<id>/stop   -> остановить (прогресс сохраняется; POST /jobs продолжит)
   POST /jobs/<id>/detach -> вкладку с видео закрыли: пауза, если никто больше не смотрит
   POST /jobs/<id>/delete -> удалить полностью (остановить, стереть субтитры и аудио)
+  POST /jobs/<id>/redo   -> распознать заново с начала (стереть субтитры, поставить снова)
   POST /pause_all       {"paused": true|false}  -> общая пауза / продолжить всё
   POST /shutdown        -> выключиться (установщик при обновлении)
   Все POST — только с Content-Type: application/json.
@@ -25,6 +26,7 @@ import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
 HOST = "127.0.0.1"
@@ -32,6 +34,7 @@ PORT = int(os.environ.get("SUBS_PORT", "8765"))
 LANGUAGE = os.environ.get("WHISPER_LANG", "sr")
 CHUNK = 90.0      # секунд аудио за один проход: после перемотки переключаемся быстро
 TAIL = 2.0        # хвост куска отбрасываем, чтобы не резать фразы на стыке
+MAX_WORD_SEC = 4.0  # слово дольше — Whisper «проглотил» речь: распознаём оттуда заново
 SR = 16000
 VIEWER_TIMEOUT = 180  # с: нет вестей от вкладки дольше — видео никто не смотрит (фоновые вкладки
                       # Chrome опрашивает раз в минуту, поэтому меньше нельзя)
@@ -168,6 +171,8 @@ class Job:
         # меняется, когда список строк собран заново (перезапуск сервера, задачу создали снова):
         # тогда номера ?from= у расширения устарели — оно перекачивает всё с начала
         self.epoch = f"{os.getpid()}-{time.time_ns()}"
+        self.idle = threading.Event()   # снят, пока worker выполняет эту задачу
+        self.idle.set()
         self.covered = []       # [[a, b], ...] уже распознанные интервалы
         self.updated = time.time()
         self.stop_requested = False
@@ -494,6 +499,26 @@ def split_cues(seg, offset):
     return cues
 
 
+def drop_from_stretched_word(seg):
+    """Обрезать сегмент перед словом длиннее MAX_WORD_SEC -> (сегмент или None, начало слова).
+
+    Такое слово значит, что Whisper пропустил речь (одно слово на экране 13 с, реплики потеряны).
+    Слово в первую секунду куска не трогаем: кусок и так начинается с него, иначе крутились бы
+    на месте.
+    """
+    words = seg.words or []
+    for i, w in enumerate(words):
+        if w.end - w.start > MAX_WORD_SEC and w.start > 1.0:
+            kept = words[:i]
+            if not kept:
+                return None, w.start
+            return SimpleNamespace(start=seg.start, end=kept[-1].end,
+                                   text="".join(x.word for x in kept), words=kept,
+                                   no_speech_prob=seg.no_speech_prob,
+                                   avg_logprob=seg.avg_logprob), w.start
+    return seg, None
+
+
 def finish_stopped(job, path):
     """Остановлено пользователем: сохраняем прогресс, аудио оставляем для продолжения."""
     job.status = "stopped"
@@ -552,6 +577,27 @@ def delete_job(jid):
     print(f"[job] {jid} удалено", flush=True)
 
 
+def redo_job(jid):
+    """Распознать заново с начала: как «удалить» и выбрать видео снова, одним действием."""
+    with jobs_lock:
+        old = jobs.get(jid)
+    url = old.url if old else None
+    if not url:
+        try:
+            url = json.loads(transcript_path(jid).read_text("utf-8")).get("url")
+        except (OSError, ValueError):
+            url = None
+    if not url:
+        raise KeyError(jid)
+    delete_job(jid)
+    # прежний проход должен выйти: уходя, он стирает файлы видео — а это уже были бы новые
+    if old is not None:
+        old.idle.wait(timeout=30)
+    remove_files(jid)
+    print(f"[job] {jid} распознаю заново", flush=True)
+    return submit(url, 0, background=True)
+
+
 def finish_interrupted(job):
     """Остановка пользователем или пауза ради другого видео: прогресс на диск,
     аудио остаётся (продолжение его не перекачивает)."""
@@ -599,11 +645,21 @@ def run_job(job):
             a, b = p + s.start, p + s.end
             if not is_edge and b > end - TAIL:
                 break
-            if s.text.strip() and not (s.no_speech_prob > 0.6 and s.avg_logprob < -1.0):
+            s, skipped = drop_from_stretched_word(s)
+            if skipped:
+                # Whisper растянул слово на секунды и пропустил речь: принимаем текст до
+                # него, а с этого места распознаём заново следующим куском
+                print(f"[job] {job.id}: на {p + skipped:.0f} с пропущена речь — распознаю заново",
+                      flush=True)
+                b = p + skipped
+            if s is not None and s.text.strip() and not (s.no_speech_prob > 0.6 and s.avg_logprob < -1.0):
                 cues = split_cues(s, p)
                 with job.lock:
                     job.segments.extend(cues)
             done_to = b
+            if skipped:
+                cut = True
+                break
         if cut:
             pass  # распознано только до последнего сегмента — остальное доделаем потом
         elif is_edge:
@@ -661,6 +717,7 @@ def worker():
         current_job = job
         t0 = time.time()
         print(f"[job] {job.id}: {job.title}", flush=True)
+        job.idle.clear()
         try:
             run_job(job)
             if job.deleted:
@@ -672,6 +729,8 @@ def worker():
             job.status = "error"
             job.error = str(e)
             job.updated = time.time()
+        finally:
+            job.idle.set()
 
 
 # ---------------------------------------------------------------- HTTP
@@ -728,6 +787,15 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             delete_job(m.group(1))
             return self.send(200, {"ok": True})
+        m = re.fullmatch(r"/jobs/([\w.-]+)/redo", path)
+        if m:
+            try:
+                job = redo_job(m.group(1))
+            except KeyError:
+                return self.send(404, {"error": "нет такой задачи"})
+            except Exception as e:
+                return self.send(400, {"error": str(e)})
+            return self.send(200, job.summary())
         if path == "/pause_all":
             data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             set_paused_all(data.get("paused", True))

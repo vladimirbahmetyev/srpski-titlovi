@@ -94,6 +94,7 @@ const failed = new Map();       // id -> текст ошибки (показыв
 const hiddenIds = new Set();    // удалённые: не показываем, пока сервер не перестанет их отдавать
 let lastJobs = [];
 let confirmDeleteId = null;
+let confirmRedoId = null;
 let confirmTimer = null;
 
 async function runAction(id, label, fn) {
@@ -124,7 +125,7 @@ function renderJobs(jobs) {
   for (const id of hiddenIds) if (!jobs.some((j) => j.id === id)) hiddenIds.delete(id);
   // Перерисовываем, только если что-то изменилось: иначе кнопки пересоздаются каждые 1,5 с,
   // и клик, попавший между нажатием и отпусканием мыши, теряется («удалить» не срабатывало).
-  const key = JSON.stringify([jobs, [...pending], [...failed], [...hiddenIds], confirmDeleteId]);
+  const key = JSON.stringify([jobs, [...pending], [...failed], [...hiddenIds], confirmDeleteId, confirmRedoId]);
   if (key === renderedKey) return;
   renderedKey = key;
   const visible = jobs.filter((j) => !hiddenIds.has(j.id));
@@ -180,6 +181,7 @@ function jobItem(j) {
   right.textContent = (j.id === currentJobId ? 'эта вкладка · ' : '') + fmtDur(j.duration);
   const action = jobAction(j);
   if (action) right.append(action);
+  if (j.status !== 'downloading') right.append(redoButton(j));
   right.append(deleteButton(j));
   if (busy) for (const btn of right.querySelectorAll('button')) btn.disabled = true;
   meta.append(state, right);
@@ -204,6 +206,7 @@ function deleteButton(j) {
   b.addEventListener('click', async () => {
     if (confirmDeleteId !== j.id) {
       confirmDeleteId = j.id;
+      confirmRedoId = null;
       clearTimeout(confirmTimer);
       confirmTimer = setTimeout(() => { confirmDeleteId = null; renderJobs(lastJobs); }, 4000);
       return renderJobs(lastJobs);
@@ -216,6 +219,34 @@ function deleteButton(j) {
       renderJobs(lastJobs);
       const tab = await activeTab();
       chrome.tabs.sendMessage(tab.id, { type: 'deleted', id: j.id }).catch(() => {});
+    }
+  });
+  return b;
+}
+
+// «↻» — распознать заново с начала (если в субтитрах пропуски). С подтверждением:
+// готовые субтитры стираются
+function redoButton(j) {
+  const b = document.createElement('button');
+  const confirming = confirmRedoId === j.id;
+  b.className = 'job-btn redo' + (confirming ? ' confirm' : '');
+  b.textContent = confirming ? 'Заново?' : '↻';
+  b.title = 'Распознать заново: если в субтитрах пропуски';
+  b.addEventListener('click', async () => {
+    if (confirmRedoId !== j.id) {
+      confirmRedoId = j.id;
+      confirmDeleteId = null;
+      clearTimeout(confirmTimer);
+      confirmTimer = setTimeout(() => { confirmRedoId = null; renderJobs(lastJobs); }, 4000);
+      return renderJobs(lastJobs);
+    }
+    confirmRedoId = null;
+    clearTimeout(confirmTimer);
+    const res = await runAction(j.id, 'Начинаю заново…', () => ask({ type: 'redo', id: j.id }));
+    // если видео открыто на текущей вкладке — пусть страница сбросит старые субтитры и ждёт новые
+    if (res?.ok !== false) {
+      const tab = await activeTab();
+      chrome.tabs.sendMessage(tab.id, { type: 'resumed', id: j.id }).catch(() => {});
     }
   });
   return b;

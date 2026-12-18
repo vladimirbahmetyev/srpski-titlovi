@@ -127,3 +127,37 @@ def test_split_cues_breaks_on_pause():
     words = [word(" Prva", 0, 0.5), word(" rečenica", 0.6, 1.0), word(" posle", 3.0, 3.5)]
     cues = split_cues(SimpleNamespace(start=0, end=4, text="", words=words), 0)
     assert [c["text"] for c in cues] == ["Prva rečenica", "posle"]
+
+
+# ---------------------------------------------------------------- растянутое слово
+
+def _w(word, start, end):
+    return SimpleNamespace(word=word, start=start, end=end)
+
+
+def test_drop_from_stretched_word_cuts_before_it():
+    """Одно слово на 13 с — Whisper пропустил речь: берём текст до него, остальное заново."""
+    seg = SimpleNamespace(start=2.0, end=20.0, text=" Što je meni pristaojom", no_speech_prob=0.0,
+                          avg_logprob=-0.2, words=[_w(" Što", 2.0, 2.3), _w(" je", 2.4, 2.6),
+                                                   _w(" meni", 2.7, 3.0), _w(" pristaojom", 3.2, 16.4)])
+    kept, at = server.drop_from_stretched_word(seg)
+    assert at == 3.2
+    assert kept.text == " Što je meni" and kept.end == 3.0 and len(kept.words) == 3
+
+
+def test_drop_from_stretched_word_first_word_stretched():
+    seg = SimpleNamespace(start=5.0, end=20.0, text=" aaa", no_speech_prob=0.0, avg_logprob=-0.2,
+                          words=[_w(" aaa", 5.0, 19.0)])
+    assert server.drop_from_stretched_word(seg) == (None, 5.0)
+
+
+def test_drop_from_stretched_word_keeps_normal_and_chunk_start():
+    normal = SimpleNamespace(start=0, end=3, text=" a b", no_speech_prob=0, avg_logprob=0,
+                             words=[_w(" a", 0.0, 1.0), _w(" b", 1.1, 3.0)])
+    assert server.drop_from_stretched_word(normal) == (normal, None)
+    # растянутое слово в самом начале куска не режем — иначе крутились бы на месте
+    at_start = SimpleNamespace(start=0, end=9, text=" a", no_speech_prob=0, avg_logprob=0,
+                               words=[_w(" a", 0.3, 9.0)])
+    assert server.drop_from_stretched_word(at_start) == (at_start, None)
+    no_words = SimpleNamespace(start=0, end=30, text=" a", words=None, no_speech_prob=0, avg_logprob=0)
+    assert server.drop_from_stretched_word(no_words) == (no_words, None)
