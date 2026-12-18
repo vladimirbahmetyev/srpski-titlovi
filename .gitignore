@@ -1,0 +1,5 @@
+node_modules/
+*.zip
+server/.venv/
+server/cache/
+__pycache__/

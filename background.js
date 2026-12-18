@@ -1,0 +1,36 @@
+// Все запросы к локальному серверу идут отсюда: страницам (https) браузер
+// не даёт свободно ходить на localhost, а расширению с host_permissions — даёт.
+const SERVER = 'http://127.0.0.1:8765';
+
+async function call(path, body) {
+  const res = await fetch(SERVER + path, body === undefined ? {} : {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+const handlers = {
+  health: () => call('/health'),
+  start: ({ url, start }) => call('/jobs', { url, start }),
+  focus: ({ id, start }) => call(`/jobs/${encodeURIComponent(id)}/focus`, { start }),
+  poll: ({ id, from, script }) =>
+    call(`/jobs/${encodeURIComponent(id)}?from=${from}&script=${script}`),
+  // плеер выбран в одном фрейме — остальные фреймы вкладки выходят из режима выбора
+  picked: async (_msg, sender) => {
+    chrome.tabs.sendMessage(sender.tab.id, { type: 'cancelPick' }).catch(() => {});
+    return { ok: true };
+  },
+};
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  const h = handlers[msg?.type];
+  if (!h) return false;
+  Promise.resolve(h(msg, sender))
+    .then((data) => reply({ ok: true, data }))
+    .catch((e) => reply({ ok: false, error: e.message || String(e) }));
+  return true; // ответ асинхронный
+});

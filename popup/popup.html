@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>Srpski titlovi</h1>
+
+  <div id="server" class="row status">Проверяю сервер…</div>
+
+  <button id="pick">Выбрать плеер</button>
+  <button id="stop" class="secondary" hidden>Выключить субтитры</button>
+  <div id="tab" class="hint">Или Alt+Shift+S на странице</div>
+
+  <label class="row">Алфавит
+    <select id="script">
+      <option value="latin">Latinica</option>
+      <option value="cyrillic">Ћирилица</option>
+      <option value="original">Как распознал Whisper</option>
+    </select>
+  </label>
+
+  <label class="row">Размер текста
+    <input id="fontSize" type="range" min="16" max="48" step="2">
+  </label>
+
+  <script src="popup.js"></script>
+</body>
+</html>

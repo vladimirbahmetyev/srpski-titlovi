@@ -1,0 +1,312 @@
+// Выбор плеера на странице и показ субтитров поверх него.
+(() => {
+  if (window.__srpskiTitlovi) return;
+  window.__srpskiTitlovi = true;
+
+  const isTop = window === window.top;
+  const POLL_MS = 1500;
+  const settings = { script: 'latin', fontSize: 28 };
+
+  chrome.storage.sync.get(settings, (s) => Object.assign(settings, s));
+  chrome.storage.onChanged.addListener((changes) => {
+    for (const [k, { newValue }] of Object.entries(changes)) settings[k] = newValue;
+    if (changes.script && session) session.refetch();
+    if (changes.fontSize && session) session.layoutKey = '';
+  });
+
+  const send = (msg) =>
+    chrome.runtime.sendMessage(msg).then((r) => {
+      if (!r?.ok) throw new Error(r?.error || 'нет ответа от расширения');
+      return r.data;
+    });
+
+  // ------------------------------------------------------------ выбор плеера
+
+  let picker = null;
+
+  function videoAt(x, y) {
+    const hit = document.elementsFromPoint(x, y).find((el) => el.tagName === 'VIDEO');
+    if (hit) return hit;
+    // видео бывает перекрыто слоями плеера, которые не дают elementsFromPoint до него добраться
+    return [...document.querySelectorAll('video')].find((v) => {
+      const r = v.getBoundingClientRect();
+      return r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    });
+  }
+
+  function startPick() {
+    stopPick();
+    const box = document.createElement('div');
+    box.className = 'sst-pick-box';
+    box.hidden = true;
+    const hint = document.createElement('div');
+    hint.className = 'sst-pick-hint';
+    hint.textContent = 'Кликните по видео для субтитров · Esc — отмена';
+    document.documentElement.append(box, hint);
+
+    let hovered = null;
+    const onMove = (e) => {
+      hovered = videoAt(e.clientX, e.clientY);
+      if (!hovered) return (box.hidden = true);
+      const r = hovered.getBoundingClientRect();
+      Object.assign(box.style, {
+        left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px',
+      });
+      box.hidden = false;
+    };
+    // плеер не должен получить клик (иначе YouTube поставит паузу)
+    const block = (e) => {
+      if (!videoAt(e.clientX, e.clientY)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+    };
+    const onClick = (e) => {
+      const v = videoAt(e.clientX, e.clientY);
+      if (!v) return stopPick();
+      block(e);
+      stopPick();
+      send({ type: 'picked' }).catch(() => {});
+      startSession(v);
+    };
+    const onKey = (e) => e.key === 'Escape' && stopPick();
+
+    const opts = { capture: true };
+    window.addEventListener('mousemove', onMove, opts);
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) window.addEventListener(t, block, opts);
+    window.addEventListener('click', onClick, opts);
+    window.addEventListener('keydown', onKey, opts);
+
+    picker = () => {
+      window.removeEventListener('mousemove', onMove, opts);
+      for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) window.removeEventListener(t, block, opts);
+      window.removeEventListener('click', onClick, opts);
+      window.removeEventListener('keydown', onKey, opts);
+      box.remove();
+      hint.remove();
+    };
+  }
+
+  function stopPick() {
+    if (picker) picker();
+    picker = null;
+  }
+
+  // ------------------------------------------------------------ сессия субтитров
+
+  let session = null;
+
+  function startSession(video) {
+    stopSession();
+    session = new Session(video);
+  }
+
+  function stopSession() {
+    if (session) session.destroy();
+    session = null;
+  }
+
+  class Session {
+    constructor(video) {
+      this.video = video;
+      this.alive = true;
+      this.layoutKey = '';
+      this.root = document.createElement('div');
+      this.root.className = 'sst-overlay';
+      this.cueEl = document.createElement('div');
+      this.cueEl.className = 'sst-cue';
+      this.badge = document.createElement('div');
+      this.badge.className = 'sst-badge';
+      this.root.append(this.cueEl, this.badge);
+
+      this.onSeeked = () => this.sendFocus();
+      video.addEventListener('seeked', this.onSeeked);
+      this.loop = this.loop.bind(this);
+      requestAnimationFrame(this.loop);
+      this.begin();
+    }
+
+    // новое видео (или первое): спросить сервер
+    async begin() {
+      this.url = location.href;
+      this.jobId = null;
+      this.cues = [];
+      this.received = 0;
+      this.status = 'queued';
+      this.shownCue = null;
+      this.cueEl.textContent = '';
+      this.setBadge('Готовлю субтитры…');
+      clearTimeout(this.timer);
+      const url = this.url;
+      try {
+        const job = await send({ type: 'start', url, start: this.video.currentTime || 0 });
+        if (!this.alive || url !== this.url) return;
+        this.jobId = job.id;
+        this.poll();
+      } catch (e) {
+        if (url === this.url) this.fail(e);
+      }
+    }
+
+    async poll() {
+      if (!this.alive || !this.jobId) return;
+      const id = this.jobId;
+      try {
+        const d = await send({ type: 'poll', id, from: this.received, script: settings.script });
+        if (!this.alive || id !== this.jobId) return;
+        this.received = d.total;
+        this.status = d.status;
+        this.progress = d.progress;
+        if (d.segments.length) this.addCues(d.segments);
+        if (d.status === 'error') return this.fail(new Error(d.error));
+        this.updateBadge();
+        if (d.status !== 'done') this.timer = setTimeout(() => this.poll(), POLL_MS);
+      } catch (e) {
+        this.fail(e);
+      }
+    }
+
+    // смена алфавита: перекачать весь текст
+    refetch() {
+      if (!this.jobId) return;
+      clearTimeout(this.timer);
+      this.cues = [];
+      this.received = 0;
+      this.shownCue = null;
+      this.poll();
+    }
+
+    addCues(segs) {
+      this.cues.push(...segs);
+      this.cues.sort((a, b) => a.start - b.start);
+      this.shownCue = undefined; // перерисовать
+    }
+
+    sendFocus() {
+      if (!this.jobId || this.status === 'done') return;
+      send({ type: 'focus', id: this.jobId, start: this.video.currentTime }).catch(() => {});
+    }
+
+    cueAt(t) {
+      const c = this.cues;
+      let lo = 0, hi = c.length - 1, idx = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (c[mid].start <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1;
+      }
+      const cue = c[idx];
+      return cue && t <= cue.end + 0.4 ? cue : null;
+    }
+
+    loop() {
+      if (!this.alive) return;
+      const v = this.video;
+      if (!v.isConnected) return stopSession();
+
+      // YouTube и другие SPA меняют видео без перезагрузки страницы
+      if (location.href !== this.url && videoKey(location.href) !== videoKey(this.url)) this.begin();
+
+      // при полноэкранном режиме оверлей должен быть внутри полноэкранного элемента
+      const fs = document.fullscreenElement;
+      const parent = fs && fs.contains(v) ? fs : document.documentElement;
+      if (this.root.parentNode !== parent) parent.append(this.root);
+
+      const r = v.getBoundingClientRect();
+      const key = `${r.left}|${r.top}|${r.width}|${r.height}|${settings.fontSize}`;
+      if (key !== this.layoutKey) {
+        this.layoutKey = key;
+        Object.assign(this.root.style, {
+          left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px',
+          display: r.width ? '' : 'none',
+          fontSize: Math.max(14, settings.fontSize * (r.width / 1280)) + 'px',
+        });
+      }
+
+      const cue = this.cueAt(v.currentTime);
+      if (cue !== this.shownCue) {
+        this.shownCue = cue;
+        this.cueEl.textContent = cue ? cue.text : '';
+        this.cueEl.hidden = !cue;
+        this.updateBadge();
+      }
+      requestAnimationFrame(this.loop);
+    }
+
+    updateBadge() {
+      if (this.status === 'done') return this.setBadge('');
+      if (this.status === 'downloading') return this.setBadge('Скачиваю аудио…');
+      if (this.status === 'queued') return this.setBadge('В очереди…');
+      const pct = Math.round((this.progress || 0) * 100);
+      // пока нет ни одного субтитра — показываем крупно, потом маленьким значком в углу
+      this.setBadge(`Распознаю… ${pct}%`, this.cues.length === 0);
+    }
+
+    setBadge(text, loud = false) {
+      this.badge.textContent = text;
+      this.badge.hidden = !text;
+      this.badge.classList.toggle('sst-badge-loud', loud);
+    }
+
+    fail(e) {
+      const msg = String(e.message || e);
+      const offline = /Failed to fetch|NetworkError/i.test(msg);
+      this.status = 'error';
+      this.setBadge(offline ? 'Сервер субтитров не запущен (server/start-server.bat)' : 'Ошибка: ' + msg, true);
+    }
+
+    destroy() {
+      this.alive = false;
+      clearTimeout(this.timer);
+      this.video.removeEventListener('seeked', this.onSeeked);
+      this.root.remove();
+    }
+  }
+
+  // одно и то же видео при разных параметрах (&t=, &list=)
+  function videoKey(href) {
+    try {
+      const u = new URL(href);
+      if (/youtube\.com$/.test(u.hostname) && u.searchParams.get('v')) return 'yt:' + u.searchParams.get('v');
+      return u.origin + u.pathname;
+    } catch {
+      return href;
+    }
+  }
+
+  // ------------------------------------------------------------ Alt+Shift+S — выбрать плеер
+
+  window.addEventListener('keydown', (e) => {
+    if (e.altKey && e.shiftKey && e.code === 'KeyS') {
+      e.preventDefault();
+      picker ? stopPick() : startPick();
+    }
+  }, true);
+
+  // ------------------------------------------------------------ сообщения из popup
+
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    switch (msg?.type) {
+      case 'pick':
+        startPick();
+        if (isTop) reply({ ok: true, videos: document.querySelectorAll('video').length });
+        return false;
+      case 'cancelPick':
+        stopPick();
+        return false;
+      case 'stop':
+        stopPick();
+        stopSession();
+        return false;
+      case 'status':
+        if (!session) return false; // отвечает только фрейм с активными субтитрами
+        reply({
+          active: true,
+          status: session.status,
+          progress: session.progress || 0,
+          cues: session.cues.length,
+        });
+        return false;
+    }
+    return false;
+  });
+})();
