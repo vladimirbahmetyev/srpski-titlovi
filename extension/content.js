@@ -164,6 +164,7 @@
       this.jobId = null;
       this.cues = [];
       this.received = 0;
+      this.epoch = null;
       this.status = 'starting'; // ждём ответа сервера (он узнаёт у сайта данные видео)
       this.progress = 0;
       this.pollErrors = 0;
@@ -192,6 +193,15 @@
       try {
         const d = await send({ type: 'poll', id, from: this.received, script: settings.script });
         if (!this.alive || id !== this.jobId) return;
+        // сервер собрал список строк заново (перезапуск и т.п.): номера устарели — всё с начала
+        if (d.epoch && this.epoch && d.epoch !== this.epoch) {
+          this.epoch = d.epoch;
+          this.cues = [];
+          this.received = 0;
+          this.shownCue = undefined;
+          return this.poll();
+        }
+        if (d.epoch) this.epoch = d.epoch;
         this.received = d.total;
         this.status = d.status;
         this.progress = d.progress;

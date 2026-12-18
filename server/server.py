@@ -162,7 +162,12 @@ class Job:
         self.error = None
         self.title = None
         self.duration = None
-        self.segments = []      # в порядке появления
+        # только дописываем в конец: расширение забирает новые по номеру (?from=N),
+        # поэтому порядок уже отданных строк менять нельзя (сортируем копию при выдаче на диск)
+        self.segments = []
+        # меняется, когда список строк собран заново (перезапуск сервера, задачу создали снова):
+        # тогда номера ?from= у расширения устарели — оно перекачивает всё с начала
+        self.epoch = f"{os.getpid()}-{time.time_ns()}"
         self.covered = []       # [[a, b], ...] уже распознанные интервалы
         self.updated = time.time()
         self.stop_requested = False
@@ -237,6 +242,7 @@ class Job:
                 "duration": self.duration,
                 "progress": round(self.progress(), 4),
                 "total": len(self.segments),
+                "epoch": self.epoch,
                 "reason": pause_reason(self),
                 "segments": segs,
             }
@@ -608,8 +614,6 @@ def run_job(job):
             with job.lock:
                 job.mark(p, done_to)
         save_progress(job)
-    with job.lock:
-        job.segments.sort(key=lambda s: s["start"])
     save_progress(job, complete=True)
     job.status = "done"
     job.updated = time.time()
