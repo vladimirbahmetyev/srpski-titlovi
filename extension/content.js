@@ -190,6 +190,8 @@
         if (d.status !== 'done' && d.status !== 'stopped') this.timer = setTimeout(() => this.poll(), POLL_MS);
       } catch (e) {
         if (!this.alive || id !== this.jobId) return;
+        // субтитры удалили из окна расширения — убрать с видео и больше не запрашивать
+        if (/удалено/.test(e.message)) return stopSession();
         // сервер перезапустили и он забыл задачу — поставить заново
         if (/нет такой задачи/.test(e.message)) return this.begin();
         // временный сбой (сервер перезапускается, service worker уснул) — пробуем ещё
@@ -356,6 +358,9 @@
       case 'pick':
         startPick();
         if (isTop) reply({ ok: true, videos: document.querySelectorAll('video').length });
+        return false;
+      case 'deleted':
+        if (session && session.jobId === msg.id) stopSession();
         return false;
       case 'resumed':
         if (session && session.jobId === msg.id) session.begin();

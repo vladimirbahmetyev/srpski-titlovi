@@ -7,6 +7,7 @@ API (только 127.0.0.1):
   POST /jobs/<id>/focus  {"start": 123.4}  -> сменить приоритет после перемотки
   POST /jobs/<id>/stop   -> остановить (прогресс сохраняется; POST /jobs продолжит)
   POST /jobs/<id>/detach -> вкладку с видео закрыли: пауза, если никто больше не смотрит
+  POST /jobs/<id>/delete -> удалить полностью (остановить, стереть субтитры и аудио)
   POST /pause_all       {"paused": true|false}  -> общая пауза / продолжить всё
   POST /shutdown        -> выключиться (установщик при обновлении)
   Все POST — только с Content-Type: application/json.
@@ -156,6 +157,7 @@ class Job:
         self.covered = []       # [[a, b], ...] уже распознанные интервалы
         self.updated = time.time()
         self.stop_requested = False
+        self.deleted = False
         self.preempt = False             # пауза: пользователь выбрал другое видео
         self.requested = time.time()     # когда выбрали — чем позже, тем приоритетнее
         self.last_seen = time.time()     # последний опрос от вкладки с этим видео
@@ -267,6 +269,8 @@ def transcript_path(jid):
 
 def save_progress(job, complete=False):
     """Пишем на диск после каждого куска: перезапуск сервера не теряет работу."""
+    if job.deleted:
+        return
     with job.lock:
         data = {"url": job.url, "title": job.title, "duration": job.duration,
                 "complete": complete, "stopped": job.status == "stopped", "covered": job.covered,
@@ -362,6 +366,9 @@ def list_jobs(limit=30):
 
 def submit(url, start, background=False):
     start = max(0.0, float(start or 0))
+    qid0 = quick_job_id(url)
+    if qid0:
+        deleted_ids.discard(qid0)
     # быстрый путь: видео уже в памяти или полностью готово на диске — без сети
     qid = quick_job_id(url)
     if qid:
@@ -383,6 +390,7 @@ def submit(url, start, background=False):
                     return jobs[qid]
 
     jid, info = job_id_for(url)
+    deleted_ids.discard(jid)
     with jobs_lock:
         job = jobs.get(jid)
         if job and job.status in ("error", "stopped"):
@@ -485,9 +493,39 @@ def pause_reason(job):
     return "preempt" if job.status == "paused" else None
 
 
+deleted_ids = set()  # удалённые: вкладке отвечаем «удалено», а не «нет такой задачи» (иначе она поставит заново)
+
+
+def remove_files(jid):
+    """Субтитры и скачанное аудио этого видео (имя аудио — в исходном регистре id)."""
+    for f in CACHE.iterdir():
+        if f.name.lower().startswith(jid + "."):  # .json, .webm, .m4a, .part, .tmp
+            try:
+                f.unlink()
+            except OSError:
+                pass  # аудио может ещё скачиваться — удалим в finish_interrupted
+
+
+def delete_job(jid):
+    """Удалить полностью: остановить, стереть субтитры и аудио, убрать из списка."""
+    with jobs_lock:
+        job = jobs.pop(jid, None)
+    if job:
+        job.deleted = True
+        job.stop_requested = True
+        job.status = "deleted"
+    deleted_ids.add(jid)
+    _disk_meta.pop(f"{jid}.json", None)
+    remove_files(jid)
+    print(f"[job] {jid} удалено", flush=True)
+
+
 def finish_interrupted(job):
     """Остановка пользователем или пауза ради другого видео: прогресс на диск,
     аудио остаётся (продолжение его не перекачивает)."""
+    if job.deleted:
+        remove_files(job.id)  # аудио могло быть занято, пока шло скачивание
+        return
     if job.stop_requested:
         job.status = "stopped"
         what = "остановлено"
@@ -595,7 +633,9 @@ def worker():
         print(f"[job] {job.id}: {job.title}", flush=True)
         try:
             run_job(job)
-            if job.status == "done":
+            if job.deleted:
+                remove_files(job.id)
+            elif job.status == "done":
                 print(f"[job] {job.id} готово за {time.time() - t0:.0f} с", flush=True)
         except Exception as e:
             traceback.print_exc()
@@ -631,6 +671,8 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             job = jobs.get(m.group(1))
             if not job:
+                if m.group(1) in deleted_ids:
+                    return self.send(410, {"error": "удалено"})
                 return self.send(404, {"error": "нет такой задачи"})
             was_watched = job.watched()
             job.last_seen = time.time()
@@ -652,6 +694,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"ok": True})
             threading.Thread(target=on_shutdown, daemon=True).start()
             return
+        m = re.fullmatch(r"/jobs/([\w.-]+)/delete", path)
+        if m:
+            delete_job(m.group(1))
+            return self.send(200, {"ok": True})
         if path == "/pause_all":
             data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             set_paused_all(data.get("paused", True))

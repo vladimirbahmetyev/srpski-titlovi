@@ -105,6 +105,7 @@ function renderJobs(jobs) {
     right.textContent = (j.id === currentJobId ? 'эта вкладка · ' : '') + fmtDur(j.duration);
     const action = jobAction(j);
     if (action) right.append(action);
+    right.append(deleteButton(j));
     meta.append(state, right);
 
     const bar = document.createElement('div');
@@ -116,6 +117,34 @@ function renderJobs(jobs) {
     li.append(a, meta, bar);
     return li;
   }));
+}
+
+// «Удалить» с подтверждением: первый клик — «Точно удалить?», второй — удаляет.
+// Список перерисовывается каждые 1.5 с, поэтому «ждём подтверждения» храним здесь.
+let confirmDeleteId = null;
+let confirmTimer = null;
+
+function deleteButton(j) {
+  const b = document.createElement('button');
+  const confirming = confirmDeleteId === j.id;
+  b.className = 'job-btn del' + (confirming ? ' confirm' : '');
+  b.textContent = confirming ? 'Точно удалить?' : '✕';
+  b.title = 'Удалить субтитры этого видео';
+  b.addEventListener('click', async () => {
+    if (confirmDeleteId !== j.id) {
+      confirmDeleteId = j.id;
+      clearTimeout(confirmTimer);
+      confirmTimer = setTimeout(() => { confirmDeleteId = null; refreshServer(); }, 4000);
+      return refreshServer();
+    }
+    confirmDeleteId = null;
+    b.disabled = true;
+    await ask({ type: 'delete', id: j.id });
+    const tab = await activeTab();
+    chrome.tabs.sendMessage(tab.id, { type: 'deleted', id: j.id }).catch(() => {});
+    refreshServer();
+  });
+  return b;
 }
 
 // «Остановить» у идущих, «Продолжить» у остановленных

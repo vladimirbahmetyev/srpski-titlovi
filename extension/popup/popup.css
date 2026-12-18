@@ -37,6 +37,9 @@ code { background: #f1f3f4; padding: 0 3px; border-radius: 3px; }
 .job-btn:hover { background: #d2e3fc; }
 .job-btn.stop { background: #fce8e6; color: #c5221f; }
 .job-btn.stop:hover { background: #fad2cf; }
+.job-btn.del { background: transparent; color: #80868b; padding: 2px 6px; }
+.job-btn.del:hover { background: #fce8e6; color: #c5221f; }
+.job-btn.del.confirm { background: #c5221f; color: #fff; }
 .job.stopped .bar > i, .job.paused .bar > i { background: #f29900; }
 .bar { height: 4px; margin-top: 5px; border-radius: 2px; background: #dadce0; overflow: hidden; }
 .bar > i { display: block; height: 100%; background: #1a73e8; transition: width .4s; }

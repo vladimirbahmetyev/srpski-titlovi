@@ -19,6 +19,7 @@ const handlers = {
   pauseAll: ({ paused }) => call('/pause_all', { paused }),
   start: ({ url, start, background }) => call('/jobs', { url, start, background: !!background }),
   detach: ({ id }) => call(`/jobs/${encodeURIComponent(id)}/detach`, {}),
+  delete: ({ id }) => call(`/jobs/${encodeURIComponent(id)}/delete`, {}),
   stop: ({ id }) => call(`/jobs/${encodeURIComponent(id)}/stop`, {}),
   focus: ({ id, start }) => call(`/jobs/${encodeURIComponent(id)}/focus`, { start }),
   poll: ({ id, from, script }) =>
