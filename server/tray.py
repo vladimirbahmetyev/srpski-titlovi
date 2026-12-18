@@ -20,6 +20,30 @@ if sys.stdout is None or not sys.stdout.isatty() or os.environ.get("SUBS_LOG"):
     f = open(LOG, "a", encoding="utf-8", buffering=1)
     sys.stdout = sys.stderr = f
 
+def windows_look():
+    """Чёткое меню на экранах с масштабом (4K, 150%) и тёмная тема, как в системе.
+    Без этого Windows растягивает меню картинкой — оно получается мыльным."""
+    import ctypes
+    try:  # Windows 10 1703+: учитываем DPI каждого монитора сами
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    except Exception:
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            pass
+    try:  # тёмное контекстное меню, если в Windows включена тёмная тема (uxtheme #135/#136)
+        ux = ctypes.WinDLL("uxtheme")
+        set_mode = ux[135]
+        set_mode.argtypes = [ctypes.c_int]
+        set_mode(1)  # AllowDark — следовать системной теме
+        ux[136]()     # FlushMenuThemes
+    except Exception:
+        pass
+
+
+if sys.platform == "win32":
+    windows_look()  # до создания окна pystray
+
 import pystray  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 
