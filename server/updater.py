@@ -97,7 +97,7 @@ class Updater:
             "checking": "Проверяю обновления…",
             "available": f"Обновить до {v}",
             "installing": f"Устанавливаю {v}, программа перезапустится…",
-        }.get(self.state, "Проверить обновления")
+        }.get(self.state, "Проверить и обновить")
 
     def status_line(self):
         """Строка для подсказки значка; None — когда сказать нечего."""
@@ -114,10 +114,16 @@ class Updater:
         if self.latest and self.state in ("available", "error"):
             threading.Thread(target=self.install, daemon=True).start()
         else:
-            threading.Thread(target=self.check, kwargs={"manual": True}, daemon=True).start()
+            threading.Thread(target=self.check_and_install, daemon=True).start()
+
+    def check_and_install(self):
+        """Кнопка «Проверить и обновить»: нашли новую версию — сразу ставим."""
+        self.check(manual=True, quiet_found=self.installed())
+        if self.state == "available" and self.installed():
+            self.install()
 
     # ------------------------------------------------------------ проверка
-    def check(self, manual=False):
+    def check(self, manual=False, quiet_found=False):
         if not PLATFORM:
             return
         with self.lock:
@@ -135,8 +141,10 @@ class Updater:
             if entry and parse_version(entry["version"]) > parse_version(self.current):
                 self.latest = entry
                 self.state = "available"
-                if manual or not self.auto:
-                    self.notify(f"Доступна версия {entry['version']} — «Обновить» в меню значка.")
+                if (manual and not quiet_found) or (not manual and not self.auto):
+                    where = ("«Обновить» в меню значка" if self.installed()
+                             else "программа запущена из исходников — обновите через git pull")
+                    self.notify(f"Доступна версия {entry['version']} — {where}.")
             else:
                 self.state = "latest"
                 if manual:
