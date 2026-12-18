@@ -15,6 +15,14 @@ const PICK_HINT = `Или ${IS_MAC ? '⌥ Option' : 'Alt'}+Shift+S на стра
 const RELOAD_KEY = IS_MAC ? '⌘R' : 'F5';  // обновить страницу
 $('tab').textContent = PICK_HINT;
 
+// Файлы на диске новее загруженного расширения (обновили папку или установщиком): окно
+// читается с диска заново, а фоновая часть — нет, пока расширение не перезагрузить. Тогда
+// кнопки окна шлют запросы старой фоновой части. Сверяем версии и перезагружаемся.
+fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' })
+  .then((r) => r.json())
+  .then((disk) => { if (disk.version !== chrome.runtime.getManifest().version) chrome.runtime.reload(); })
+  .catch(() => {});
+
 const ask = (msg) => chrome.runtime.sendMessage(msg).catch((e) => ({ ok: false, error: e.message }));
 
 // --- вкладка
@@ -120,64 +128,70 @@ function renderJobs(jobs) {
   if (key === renderedKey) return;
   renderedKey = key;
   const visible = jobs.filter((j) => !hiddenIds.has(j.id));
-  const ul = $('jobs');
+  const done = visible.filter((j) => j.status === 'done');
   $('jobsEmpty').hidden = visible.length > 0;
-  ul.replaceChildren(...visible.map((j) => {
-    let [label, cls] = STATE[j.status] || [j.status, ''];
-    const orphan = ['queued', 'paused'].includes(j.status) && j.watched === false;
-    if (orphan) [label, cls] = ['На паузе · вкладка закрыта', 'stopped'];
-    if (j.reason === 'all') [label, cls] = ['На паузе · общая пауза', 'stopped'];
-    const pct = Math.round((j.progress || 0) * 100);
-    const busy = pending.get(j.id);
-    const err = failed.get(j.id);
-    const li = document.createElement('li');
-    li.className = `job ${j.status}` + (j.id === currentJobId ? ' current' : '') + (busy ? ' busy' : '');
+  $('jobs').replaceChildren(...visible.filter((j) => j.status !== 'done').map(jobItem));
+  // готовые — в сворачиваемой группе
+  $('doneGroup').hidden = done.length === 0;
+  $('doneCount').textContent = done.length ? `· ${done.length}` : '';
+  $('doneJobs').replaceChildren(...done.map(jobItem));
+}
 
-    const a = document.createElement('a');
-    a.className = 'job-title';
-    a.textContent = j.title || j.id;
-    a.title = (j.title || '') + (j.error ? `\n\n${j.error}` : '');
-    a.href = j.url || '#';
-    a.addEventListener('click', (e) => {
-      e.preventDefault();
-      if (j.url) chrome.tabs.create({ url: j.url });
-    });
+function jobItem(j) {
+  let [label, cls] = STATE[j.status] || [j.status, ''];
+  const orphan = ['queued', 'paused'].includes(j.status) && j.watched === false;
+  if (orphan) [label, cls] = ['На паузе · вкладка закрыта', 'stopped'];
+  if (j.reason === 'all') [label, cls] = ['На паузе · общая пауза', 'stopped'];
+  const pct = Math.round((j.progress || 0) * 100);
+  const busy = pending.get(j.id);
+  const err = failed.get(j.id);
+  const li = document.createElement('li');
+  li.className = `job ${j.status}` + (j.id === currentJobId ? ' current' : '') + (busy ? ' busy' : '');
 
-    const meta = document.createElement('div');
-    meta.className = 'job-meta';
-    const state = document.createElement('span');
-    if (busy) {
-      state.className = 'job-state active';
-      const spin = document.createElement('i');
-      spin.className = 'spinner';
-      state.append(spin, busy);
-    } else if (err) {
-      state.className = 'job-state error';
-      state.textContent = `Ошибка: ${err}`;
-      state.title = err;
-    } else {
-      state.className = `job-state ${cls}`;
-      state.textContent = ['transcribing', 'stopped', 'paused'].includes(j.status) || orphan
-        ? `${label} · ${pct}%` : label;
-    }
-    const right = document.createElement('span');
-    right.className = 'job-right';
-    right.textContent = (j.id === currentJobId ? 'эта вкладка · ' : '') + fmtDur(j.duration);
-    const action = jobAction(j);
-    if (action) right.append(action);
-    right.append(deleteButton(j));
-    if (busy) for (const btn of right.querySelectorAll('button')) btn.disabled = true;
-    meta.append(state, right);
+  const a = document.createElement('a');
+  a.className = 'job-title';
+  a.textContent = j.title || j.id;
+  a.title = (j.title || '') + (j.error ? `\n\n${j.error}` : '');
+  a.href = j.url || '#';
+  a.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (j.url) chrome.tabs.create({ url: j.url });
+  });
 
-    const bar = document.createElement('div');
-    bar.className = 'bar';
-    const fill = document.createElement('i');
-    fill.style.width = (j.status === 'error' ? 100 : pct) + '%';
-    bar.append(fill);
+  const meta = document.createElement('div');
+  meta.className = 'job-meta';
+  const state = document.createElement('span');
+  if (busy) {
+    state.className = 'job-state active';
+    const spin = document.createElement('i');
+    spin.className = 'spinner';
+    state.append(spin, busy);
+  } else if (err) {
+    state.className = 'job-state error';
+    state.textContent = `Ошибка: ${err}`;
+    state.title = err;
+  } else {
+    state.className = `job-state ${cls}`;
+    state.textContent = ['transcribing', 'stopped', 'paused'].includes(j.status) || orphan
+      ? `${label} · ${pct}%` : label;
+  }
+  const right = document.createElement('span');
+  right.className = 'job-right';
+  right.textContent = (j.id === currentJobId ? 'эта вкладка · ' : '') + fmtDur(j.duration);
+  const action = jobAction(j);
+  if (action) right.append(action);
+  right.append(deleteButton(j));
+  if (busy) for (const btn of right.querySelectorAll('button')) btn.disabled = true;
+  meta.append(state, right);
 
-    li.append(a, meta, bar);
-    return li;
-  }));
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  const fill = document.createElement('i');
+  fill.style.width = (j.status === 'error' ? 100 : pct) + '%';
+  bar.append(fill);
+
+  li.append(a, meta, bar);
+  return li;
 }
 
 // «Удалить» с подтверждением: первый клик — «Точно удалить?», второй — удаляет
@@ -231,6 +245,14 @@ function jobAction(j) {
   });
   return b;
 }
+
+// свёрнута ли группа «Готовые» — помним между открытиями окна. Сохраняем по клику на заголовок
+// (клавиши Enter/пробел тоже дают click), а не по событию toggle: Chrome сливает toggle-события,
+// и клик сразу после восстановления состояния мог не дать ни одного.
+chrome.storage.local.get({ doneOpen: true }, (s) => { $('doneGroup').open = s.doneOpen; });
+$('doneGroup').querySelector('summary').addEventListener('click', () => {
+  chrome.storage.local.set({ doneOpen: !$('doneGroup').open });  // откроется/закроется после клика
+});
 
 let pausedAll = false;
 $('pauseAll').addEventListener('click', async () => {

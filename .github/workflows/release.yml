@@ -65,8 +65,12 @@ jobs:
           EOF
           cat "$GITHUB_OUTPUT"
 
+  # установщики собираем, только если тесты прошли
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   mac:
-    needs: check
+    needs: [check, tests]
     if: needs.check.outputs.mac == 'true'
     runs-on: macos-latest  # Apple Silicon
     steps:
@@ -79,7 +83,7 @@ jobs:
           retention-days: 7
 
   windows:
-    needs: check
+    needs: [check, tests]
     if: needs.check.outputs.windows == 'true'
     runs-on: windows-latest
     steps:

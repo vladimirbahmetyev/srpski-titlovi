@@ -1,0 +1,45 @@
+# Тесты: сервер (pytest, Windows и Mac), расширение (node --test + jsdom) и браузерные
+# (Playwright: настоящий Chromium с расширением против подставного сервера).
+# Запускается на каждый push / pull request; release.yml вызывает его перед сборкой установщиков.
+name: Tests
+
+on:
+  push:
+    branches: ['**']
+    paths-ignore:
+      - releases/**
+      - '**.md'
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - run: uv run --frozen --with pytest pytest tests -v
+
+  extension:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - run: npm ci
+      - run: npm test
+      - name: Браузерные тесты
+        run: |
+          npx playwright install chromium
+          cd server && uv sync --frozen && cd ..
+          npm run test:e2e

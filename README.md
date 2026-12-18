@@ -96,6 +96,19 @@ uv run tray.py            # или uv run server.py — без значка, в�
 
 Переопределить выбор модели: `WHISPER_ENGINE=mlx|cuda|cpu`, `WHISPER_MODEL=<модель>`.
 
+### Тесты
+
+| Что | Команда | Где лежат |
+|---|---|---|
+| Сервер (очередь, пауза, удаление, перезапуск, HTTP) | `cd server && uv run --with pytest pytest tests` | [`server/tests/`](server/tests/) |
+| Расширение: popup, background, страница (jsdom) | `npm install && npm test` | [`tests/extension/`](tests/extension/) |
+| В браузере: настоящий Chromium с расширением | `npx playwright install chromium && npm run test:e2e` | [`tests/e2e/`](tests/e2e/) |
+
+YouTube и Whisper в тестах подменены, поэтому они идут за секунды без интернета и GPU.
+Браузерным тестам нужен порт 8765: перед запуском выйдите из программы в трее.
+На GitHub тесты идут на каждый push ([`tests.yml`](.github/workflows/tests.yml)), а установщики
+собираются, только если тесты прошли.
+
 ### Выпуск установщиков
 
 **Автоматически (GitHub Actions).** Поднимите `version` в `extension/manifest.json` и запушьте в `main` —

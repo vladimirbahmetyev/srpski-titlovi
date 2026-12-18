@@ -53,3 +53,13 @@ code { background: #f1f3f4; padding: 0 3px; border-radius: 3px; }
   border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
   animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* сворачиваемая группа «Готовые» */
+.done-group { margin-top: 6px; }
+.done-group > summary { cursor: pointer; padding: 4px 2px; color: #5f6368; font-size: 12px;
+  font-weight: 500; user-select: none; list-style: none; }
+.done-group > summary::-webkit-details-marker { display: none; }
+.done-group > summary::before { content: '▸'; display: inline-block; width: 12px; transition: transform .15s; }
+.done-group[open] > summary::before { transform: rotate(90deg); }
+.done-group > summary:hover { color: #202124; }
+.done-group .jobs { max-height: 220px; }

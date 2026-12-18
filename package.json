@@ -1,0 +1,13 @@
+{
+  "name": "srpski-titlovi",
+  "private": true,
+  "description": "Тесты расширения (сервер тестируется pytest в server/tests)",
+  "scripts": {
+    "test": "node --test \"tests/extension/*.test.js\"",
+    "test:e2e": "node --test --test-concurrency=1 \"tests/e2e/*.test.js\""
+  },
+  "devDependencies": {
+    "jsdom": "^26.0.0",
+    "playwright": "^1.66.1"
+  }
+}
