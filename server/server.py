@@ -7,6 +7,7 @@ API (только 127.0.0.1):
   POST /jobs/<id>/focus  {"start": 123.4}  -> сменить приоритет после перемотки
   POST /jobs/<id>/stop   -> остановить (прогресс сохраняется; POST /jobs продолжит)
   POST /jobs/<id>/detach -> вкладку с видео закрыли: пауза, если никто больше не смотрит
+  POST /pause_all       {"paused": true|false}  -> общая пауза / продолжить всё
   POST /shutdown        -> выключиться (установщик при обновлении)
   Все POST — только с Content-Type: application/json.
   GET  /jobs/<id>?from=0&script=latin|cyrillic|original
@@ -205,6 +206,7 @@ class Job:
     def summary(self):
         return {
             "watched": self.watched(),
+            "reason": pause_reason(self),
             "id": self.id, "url": self.url, "title": self.title, "status": self.status,
             "error": self.error, "duration": self.duration,
             "progress": round(self.progress(), 4), "updated": self.updated,
@@ -224,6 +226,7 @@ class Job:
                 "duration": self.duration,
                 "progress": round(self.progress(), 4),
                 "total": len(self.segments),
+                "reason": pause_reason(self),
                 "segments": segs,
             }
 
@@ -469,7 +472,17 @@ def stop_job(job):
 
 
 def interrupted(job):
-    return job.stop_requested or job.preempt or not job.watched()
+    return job.stop_requested or job.preempt or paused_all or not job.watched()
+
+
+def pause_reason(job):
+    if job.status not in ("paused", "queued"):
+        return None
+    if paused_all:
+        return "all"
+    if not job.watched():
+        return "no_viewer"
+    return "preempt" if job.status == "paused" else None
 
 
 def finish_interrupted(job):
@@ -480,7 +493,8 @@ def finish_interrupted(job):
         what = "остановлено"
     else:
         job.status = "paused"
-        what = "на паузе (выбрано другое видео)" if job.preempt else "на паузе (вкладку закрыли)"
+        what = ("на паузе (общая пауза)" if paused_all else
+                "на паузе (выбрано другое видео)" if job.preempt else "на паузе (вкладку закрыли)")
     job.preempt = False
     job.updated = time.time()
     save_progress(job)
@@ -542,6 +556,15 @@ def run_job(job):
 
 
 current_job = None  # что распознаётся прямо сейчас
+paused_all = False  # общая пауза (трей / popup): ничего не распознаём
+
+
+def set_paused_all(on):
+    global paused_all
+    paused_all = bool(on)
+    print(f"[server] общая пауза {'включена' if paused_all else 'снята'}", flush=True)
+    with work_cv:
+        work_cv.notify_all()
 
 
 def prioritize(job):
@@ -560,8 +583,8 @@ def worker():
         with work_cv:
             job = None
             while job is None:
-                pending = [j for j in jobs.values()
-                           if j.status in ("queued", "paused") and j.watched()]
+                pending = [] if paused_all else [
+                    j for j in jobs.values() if j.status in ("queued", "paused") and j.watched()]
                 if pending:
                     job = max(pending, key=lambda j: j.requested)  # последнее выбранное — первым
                 else:
@@ -597,12 +620,13 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         if u.path == "/health":
-            return self.send(200, {"ok": True, "model": MODEL_NAME.split("/")[-1], "engine": ENGINE,
+            return self.send(200, {"ok": True, "paused_all": paused_all,
+                                   "model": MODEL_NAME.split("/")[-1], "engine": ENGINE,
                                    "device": DEVICE_INFO, "language": LANGUAGE,
                                    "model_state": model_state["state"],
                                    "model_error": model_state["error"]})
         if u.path == "/jobs":
-            return self.send(200, {"jobs": list_jobs()})
+            return self.send(200, {"jobs": list_jobs(), "paused_all": paused_all})
         m = re.fullmatch(r"/jobs/([\w.-]+)", u.path)
         if m:
             job = jobs.get(m.group(1))
@@ -628,6 +652,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"ok": True})
             threading.Thread(target=on_shutdown, daemon=True).start()
             return
+        if path == "/pause_all":
+            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            set_paused_all(data.get("paused", True))
+            return self.send(200, {"paused_all": paused_all})
         m = re.fullmatch(r"/jobs/([\w.-]+)/detach", path)
         if m:
             job = jobs.get(m.group(1))

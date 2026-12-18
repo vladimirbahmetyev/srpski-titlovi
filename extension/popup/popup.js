@@ -79,6 +79,7 @@ function renderJobs(jobs) {
     let [label, cls] = STATE[j.status] || [j.status, ''];
     const orphan = ['queued', 'paused'].includes(j.status) && j.watched === false;
     if (orphan) [label, cls] = ['На паузе · вкладка закрыта', 'stopped'];
+    if (j.reason === 'all') [label, cls] = ['На паузе · общая пауза', 'stopped'];
     const pct = Math.round((j.progress || 0) * 100);
     const li = document.createElement('li');
     li.className = `job ${j.status}` + (j.id === currentJobId ? ' current' : '');
@@ -141,12 +142,23 @@ function jobAction(j) {
   return b;
 }
 
+let pausedAll = false;
+$('pauseAll').addEventListener('click', async () => {
+  await ask({ type: 'pauseAll', paused: !pausedAll });
+  refreshServer();
+});
+
 async function refreshServer() {
   const [health, list] = await Promise.all([ask({ type: 'health' }), ask({ type: 'list' })]);
   const el = $('server');
+  const btn = $('pauseAll');
+  btn.hidden = !health?.ok;
   if (health?.ok) {
-    el.textContent = `Сервер работает · ${health.data.model}`;
-    el.className = 'status ok';
+    pausedAll = health.data.paused_all;
+    el.textContent = pausedAll ? 'Распознавание на паузе' : `Сервер работает · ${health.data.model}`;
+    el.className = pausedAll ? 'status' : 'status ok';
+    btn.textContent = pausedAll ? '▶ Продолжить всё' : '⏸ Пауза всего';
+    btn.classList.toggle('on', pausedAll);
   } else {
     el.innerHTML = 'Сервер не запущен.<br>Запустите <code>server/start-server.bat</code>';
     el.className = 'status bad';

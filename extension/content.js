@@ -182,6 +182,7 @@
         this.received = d.total;
         this.status = d.status;
         this.progress = d.progress;
+        this.reason = d.reason;
         this.pollErrors = 0;
         if (d.segments.length) this.addCues(d.segments);
         if (d.status === 'error') return this.fail(new Error(d.error));
@@ -276,11 +277,10 @@
       }
       if (this.status === 'starting') return this.setBadge('Связываюсь с сервером…');
       if (this.status === 'downloading') return this.setBadge('Скачиваю аудио…');
-      if (this.status === 'queued') return this.setBadge('Жду, пока распознается другое видео…');
-      if (this.status === 'paused') {
-        return this.setBadge(`На паузе (${Math.round((this.progress || 0) * 100)}%): распознаётся видео, выбранное позже`);
-      }
       const pct = Math.round((this.progress || 0) * 100);
+      if (this.reason === 'all') return this.setBadge(`Распознавание на паузе (${pct}%) — продолжить в окне расширения`);
+      if (this.status === 'queued') return this.setBadge('Жду, пока распознается другое видео…');
+      if (this.status === 'paused') return this.setBadge(`На паузе (${pct}%): распознаётся видео, выбранное позже`);
       // пока нет ни одного субтитра — показываем крупно, потом маленьким значком в углу
       this.setBadge(`Распознаю… ${pct}%`, this.cues.length === 0);
     }

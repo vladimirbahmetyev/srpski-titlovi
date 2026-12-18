@@ -16,6 +16,7 @@ async function call(path, body) {
 const handlers = {
   health: () => call('/health'),
   list: () => call('/jobs'),
+  pauseAll: ({ paused }) => call('/pause_all', { paused }),
   start: ({ url, start, background }) => call('/jobs', { url, start, background: !!background }),
   detach: ({ id }) => call(`/jobs/${encodeURIComponent(id)}/detach`, {}),
   stop: ({ id }) => call(`/jobs/${encodeURIComponent(id)}/stop`, {}),

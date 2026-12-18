@@ -125,6 +125,8 @@ def status_text():
         return "Загружаю модель… (в первый раз скачивается ~3 ГБ)"
     if st == "error":
         return "Ошибка модели — см. server.log"
+    if server.paused_all:
+        return "Распознавание на паузе"
     with server.jobs_lock:
         active = [j for j in server.jobs.values() if j.status in ("downloading", "transcribing")]
         queued = sum(1 for j in server.jobs.values() if j.status in ("queued", "paused"))
@@ -178,6 +180,8 @@ def main():
         pystray.MenuItem(lambda item: status_text(), None, enabled=False),
         pystray.MenuItem(lambda item: f"{server.MODEL_NAME.split('/')[-1]} · {server.DEVICE_INFO}",
                          None, enabled=False),
+        pystray.MenuItem("Пауза распознавания", lambda *_: server.set_paused_all(not server.paused_all),
+                         checked=lambda item: server.paused_all),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Как подключить расширение к Chrome", open_guide, default=True),
         pystray.MenuItem("Открыть папку расширения", lambda *_: open_path(PUBLIC / "extension")),
