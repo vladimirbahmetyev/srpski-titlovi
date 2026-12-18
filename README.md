@@ -5,129 +5,137 @@
 <h1 align="center">Srpski titlovi</h1>
 
 <p align="center">
-  Автоматические сербские субтитры для любого видео в Chrome.<br>
-  Выбираете плеер на странице — и поверх него появляются субтитры.<br>
-  Распознавание речи идёт <b>локально на вашем компьютере</b> (Whisper), без облака и подписок.
+  Automatic Serbian subtitles for any video in Chrome.<br>
+  Pick a player on the page and subtitles appear on top of it.<br>
+  Speech recognition runs <b>locally on your computer</b> (Whisper): no cloud, no subscription.
 </p>
 
-## Скачать
+## Download
 
-| | Система | Установщик | Версия | Распознавание |
+| | System | Installer | Version | Recognition |
 |:-:|---|---|---|---|
-| 🪟 | **Windows 10/11** (64-бит) | [**SrpskiTitlovi-Setup.exe**](https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi-Setup.exe) | <!--win-->0.4.12 · 2026-12-18<!--/win--> | Видеокарта NVIDIA — быстро · без неё — на процессоре, медленнее |
-| 🍎 | **macOS 13+** (Apple Silicon M1–M4) | [**SrpskiTitlovi.dmg**](https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi.dmg) | <!--mac-->0.4.12 · 2026-12-18<!--/mac--> | GPU чипа M (MLX) — быстро |
+| 🪟 | **Windows 10/11** (64-bit) | [**SrpskiTitlovi-Setup.exe**](https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi-Setup.exe) | <!--win-->0.4.12 · 2026-12-18<!--/win--> | NVIDIA GPU: fast · without one: on the CPU, slower |
+| 🍎 | **macOS 13+** (Apple Silicon M1–M4) | [**SrpskiTitlovi.dmg**](https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi.dmg) | <!--mac-->0.4.12 · 2026-12-18<!--/mac--> | M-chip GPU (MLX): fast |
 
-> Нужен Google Chrome. При установке скачивается ~1–3 ГБ (Python, библиотеки и модель распознавания),
-> дальше всё работает без интернета, кроме скачивания аудио самих видео.
+> Requires Google Chrome. Installation downloads about 1–3 GB (Python, libraries and the speech
+> model); after that everything works offline, except downloading the audio of the videos themselves.
 
-## Установка
+## Installation
 
 **Windows**
-1. Запустите `SrpskiTitlovi-Setup.exe`. Если появится «Windows защитила ваш компьютер» — нажмите
-   **Подробнее → Выполнить в любом случае** (установщик не подписан платным сертификатом).
-2. Дождитесь окончания: установщик сам скачает всё нужное.
-3. Откроется инструкция — один раз подключите расширение к Chrome (2 минуты).
+1. Run `SrpskiTitlovi-Setup.exe`. If you see "Windows protected your PC", click
+   **More info → Run anyway** (the installer is not signed with a paid certificate).
+2. Wait until it finishes: the installer downloads everything it needs.
+3. A guide opens: connect the extension to Chrome once (2 minutes).
 
 **Mac**
-1. Откройте `SrpskiTitlovi.dmg` и перетащите **Srpski titlovi** в «Программы».
-2. Первый запуск: правый клик по программе → **Открыть** → **Открыть**
-   (или Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть»).
-3. Значок появится в строке меню, откроется инструкция по подключению расширения.
+1. Open `SrpskiTitlovi.dmg` and drag **Srpski titlovi** to Applications.
+2. First launch: right-click the app → **Open** → **Open**
+   (or System Settings → Privacy & Security → **Open Anyway**).
+3. The icon appears in the menu bar and the guide for connecting the extension opens.
 
-После установки сервер запускается вместе с системой — его значок в трее (Windows) или строке меню (Mac):
-там видно, что распознаётся сейчас, и можно открыть инструкцию или папку с субтитрами.
+After installation the server starts with the system. Its icon is in the tray (Windows) or the menu bar (Mac):
+it shows what is being recognized right now and opens the guide or the subtitles folder.
 
-## Как пользоваться
+## How to use
 
-1. Откройте видео (например, на YouTube).
-2. Нажмите на значок расширения → **Выбрать плеер** (или <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, на Mac — <kbd>⌥ Option</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>) и кликните по видео.
-3. Через 10–30 секунд появятся субтитры. Распознавание начинается с текущего места,
-   при перемотке переключается на новое место.
+1. Open a video (for example, on YouTube).
+2. Click the extension icon → **Выбрать плеер** (Pick player), or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>
+   (<kbd>⌥ Option</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> on a Mac), then click the video.
+3. Subtitles appear in 10–30 seconds. Recognition starts at the current position
+   and follows you when you seek.
 
-Если выбрать новое видео, пока распознаётся другое, — новое встанет первым, а прежнее
-уйдёт на паузу и продолжится само, когда новое будет готово. Если закрыть вкладку с видео,
-его распознавание тоже встаёт на паузу (сделанное сохраняется) и продолжается, когда видео
-снова откроют — или по кнопке «Продолжить» в окне расширения, тогда и без открытой вкладки.
+Subtitle text can be selected and copied: double-click selects a word, triple-click the whole line.
 
-В окне расширения — список видео с прогрессом распознавания (там же кнопки «Остановить» /
-«Продолжить» и «✕» — удалить субтитры видео полностью, с подтверждением), выбор алфавита (латиница / кириллица) и размера текста. Кнопка «⏸ Пауза всего»
-(или пункт «Пауза распознавания» в трее) приостанавливает всё распознавание — например, на время игры. Готовые субтитры сохраняются: при повторном просмотре они появляются сразу,
-а незаконченное распознавание продолжается после перезапуска с того же места.
+If you pick a new video while another one is being recognized, the new one goes first and the
+previous one is paused; it resumes by itself once the new one is done. Closing the tab with a video
+also pauses its recognition (progress is kept); it continues when the video is opened again,
+or via **Продолжить** (Continue) in the extension window, then even without an open tab.
 
-### Обновления
+The extension window lists videos with their recognition progress. Each has buttons to stop / continue,
+**↻** to recognize the video again (if subtitles have gaps; it starts from where you are watching)
+and **✕** to delete its subtitles completely; both ask for confirmation. There you also choose the alphabet
+(Latin / Cyrillic) and the text size. **⏸ Пауза всего** (Pause all), or "Пауза распознавания" in the tray,
+pauses all recognition, e.g. while you play a game. Finished subtitles are kept: they show up
+instantly when you watch again, and unfinished recognition resumes after a restart where it stopped.
 
-Программа раз в сутки проверяет новую версию на GitHub и, если ничего не распознаётся,
-сама скачивает и тихо ставит её (установщик проверяется по SHA-256). В меню трея:
-**Проверить и обновить** (найдёт новую версию и сразу поставит), галочка **Обновлять автоматически**.
-Пока идёт обновление, на значке трея зелёная точка и проценты в меню; жёлтая — есть новая
-версия, красная — ошибка (текст ошибки — в подсказке значка, «повторить» — в меню).
-Расширение в Chrome перезагружается само, когда видит новую версию программы.
-После обновления приходит уведомление «Srpski titlovi обновлён до версии 0.4.10».
+### Updates
 
-**Не поддерживаются:** сайты с DRM (Netflix и т.п.) и прямые трансляции.
+Once a day the app checks GitHub for a new version and, when nothing is being recognized,
+downloads and installs it silently (the installer is verified by SHA-256). In the tray menu:
+**Проверить и обновить** (Check and update: finds a new version and installs it right away) and the
+**Обновлять автоматически** (Update automatically) checkbox.
+While an update is in progress the tray icon has a green dot and the menu shows the percentage; yellow means
+a new version is available, red means an error (the error text is in the icon tooltip, "retry" in the menu).
+The Chrome extension reloads itself when it sees a new version of the app.
+After an update you get a notification "Srpski titlovi обновлён до версии 0.4.10" (updated to version …).
+
+**Not supported:** DRM sites (Netflix etc.) and live streams.
 
 ---
 
-## Для разработки
+## Development
 
-### Устройство
+### Layout
 
-| Путь | Что это |
+| Path | What it is |
 |---|---|
-| [`extension/`](extension/) | Расширение Chrome (MV3): выбор плеера, показ субтитров, popup |
-| [`server/server.py`](server/server.py) | HTTP-сервер на `127.0.0.1:8765`: yt-dlp скачивает аудио, Whisper распознаёт |
-| [`server/engines.py`](server/engines.py) | Выбор движка: MLX (Mac), faster-whisper + CUDA (NVIDIA) или CPU |
-| [`server/tray.py`](server/tray.py) | Значок в трее / строке меню, автозапуск |
-| [`guide.html`](guide.html) | Инструкция по подключению расширения |
-| [`installer/`](installer/) | Сценарий Inno Setup (Windows), генератор иконок |
+| [`extension/`](extension/) | Chrome extension (MV3): picking the player, showing subtitles, popup |
+| [`server/server.py`](server/server.py) | HTTP server on `127.0.0.1:8765`: yt-dlp downloads the audio, Whisper recognizes it |
+| [`server/engines.py`](server/engines.py) | Engine choice: MLX (Mac), faster-whisper + CUDA (NVIDIA) or CPU |
+| [`server/tray.py`](server/tray.py) | Tray / menu bar icon, autostart |
+| [`guide.html`](guide.html) | Guide for connecting the extension |
+| [`installer/`](installer/) | Inno Setup script (Windows), icon generator, release publishing |
 
-Данные (субтитры, лог) — в `%LOCALAPPDATA%\SrpskiTitlovi` (Windows) или
+Data (subtitles, logs) lives in `%LOCALAPPDATA%\SrpskiTitlovi` (Windows) or
 `~/Library/Application Support/SrpskiTitlovi` (Mac).
 
-### Запуск из исходников
+### Running from source
 
 ```bash
 cd server
-uv sync --extra cuda      # Windows с NVIDIA; на Mac и без NVIDIA — просто uv sync
-uv run tray.py            # или uv run server.py — без значка, вывод в консоль
+uv sync --extra cuda      # Windows with NVIDIA; on a Mac or without NVIDIA just uv sync
+uv run tray.py            # or uv run server.py: no icon, output to the console
 ```
 
-Затем `chrome://extensions` → «Режим разработчика» → «Загрузить распакованное» → папка `extension`.
-После правок в `extension/` нажмите ↻ на карточке расширения и обновите страницу с видео.
+Then `chrome://extensions` → **Developer mode** → **Load unpacked** → the `extension` folder.
+After changing `extension/`, click ↻ on the extension card and reload the page with the video.
 
-Переопределить выбор модели: `WHISPER_ENGINE=mlx|cuda|cpu`, `WHISPER_MODEL=<модель>`.
+Override the model choice: `WHISPER_ENGINE=mlx|cuda|cpu`, `WHISPER_MODEL=<model>`.
 
-### Тесты
+### Tests
 
-| Что | Команда | Где лежат |
+| What | Command | Where |
 |---|---|---|
-| Сервер (очередь, пауза, удаление, перезапуск, HTTP) | `cd server && uv run --with pytest pytest tests` | [`server/tests/`](server/tests/) |
-| Расширение: popup, background, страница (jsdom) | `npm install && npm test` | [`tests/extension/`](tests/extension/) |
-| В браузере: настоящий Chromium с расширением | `npx playwright install chromium && npm run test:e2e` | [`tests/e2e/`](tests/e2e/) |
+| Server (queue, pause, delete, restart, HTTP) | `cd server && uv run --with pytest pytest tests` | [`server/tests/`](server/tests/) |
+| Extension: popup, background, page (jsdom) | `npm install && npm test` | [`tests/extension/`](tests/extension/) |
+| In the browser: real Chromium with the extension | `npx playwright install chromium && npm run test:e2e` | [`tests/e2e/`](tests/e2e/) |
 
-YouTube и Whisper в тестах подменены, поэтому они идут за секунды без интернета и GPU.
-Браузерным тестам нужен порт 8765: перед запуском выйдите из программы в трее.
-На GitHub тесты идут на каждый push ([`tests.yml`](.github/workflows/tests.yml)), а установщики
-собираются, только если тесты прошли.
+YouTube and Whisper are faked in the tests, so they run in seconds without internet or a GPU.
+Browser tests need port 8765: quit the tray app before running them.
+On GitHub the tests run on every push ([`tests.yml`](.github/workflows/tests.yml)), and the installers
+are built only if the tests pass.
 
-### Выпуск установщиков
+### Releasing installers
 
-**Автоматически (GitHub Actions).** Поднимите `version` в `extension/manifest.json` и запушьте в `main` —
-workflow [`release.yml`](.github/workflows/release.yml) соберёт оба установщика на runner'ах
-GitHub (macOS на Apple Silicon и Windows) и сам закоммитит их в `releases/` вместе с
-`latest.json` и версией в README. Если версия не менялась, ничего не собирается.
-Пересобрать вручную: Actions → Release → Run workflow (`force`, выбор платформы).
+**Automatically (GitHub Actions).** Bump `version` in `extension/manifest.json` and push to `main`:
+the [`release.yml`](.github/workflows/release.yml) workflow builds both installers on GitHub
+runners (macOS on Apple Silicon and Windows) and commits them to `releases/` together with
+`latest.json` and the version in this README. If the version has not changed, nothing is built.
+Rebuild by hand: Actions → Release → Run workflow (`force`, platform choice).
 
-**Вручную**, на своей машине:
+**Manually**, on your own machine:
 
-Скрипты собирают установщик из закоммиченного кода, кладут его в [`releases/`](releases/),
-обновляют версию в таблице «Скачать» и `releases/latest.json` (по нему программа узнаёт
-об обновлениях) и пушат. Версия берётся из `extension/manifest.json`.
+The scripts build an installer from the committed code, put it into [`releases/`](releases/),
+update the version in the Download table and `releases/latest.json` (the app checks it for
+updates) and push. The version comes from `extension/manifest.json`.
 
-| Где запускать | Команда | Нужно |
+| Where | Command | Needs |
 |---|---|---|
 | Windows | `powershell -ExecutionPolicy Bypass -File release-windows.ps1` | `winget install JRSoftware.InnoSetup astral-sh.uv` |
-| Mac | `./release-mac.sh` | ничего (uv скачается сам) |
+| Mac | `./release-mac.sh` | nothing (uv is downloaded automatically) |
 
-Флаги: `-NoPush` / `--no-push` — без push, `-Force` / `--force` — собрать с незакоммиченными правками.
-Только собрать, без коммита: `build-windows.ps1` / `build-mac.sh` → папка `dist/`.
+Flags: `-NoPush` / `--no-push`: don't push; `-Force` / `--force`: build with uncommitted changes.
+Build only, without committing: `build-windows.ps1` / `build-mac.sh` → the `dist/` folder.
+
+Commit messages are written in English (see [`CLAUDE.md`](CLAUDE.md)).

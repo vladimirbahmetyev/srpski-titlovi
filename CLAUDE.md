@@ -8,4 +8,9 @@
 - Automated commits follow the same rule: the release workflow
   (`.github/workflows/release.yml`) and `release-mac.sh` / `release-windows.ps1`
   commit as `Installers X.Y.Z (...)`.
-- Code comments, UI strings and README stay in Russian.
+
+## Language
+
+- README.md and guide.html are in English. The app UI (extension, tray) is Russian:
+  when docs name a button, quote the Russian label with an English gloss, e.g. "Выбрать плеер" (Pick player).
+- Code comments stay in Russian.
