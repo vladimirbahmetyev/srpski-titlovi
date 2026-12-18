@@ -15,7 +15,7 @@
 | | System | Installer | Version | Recognition |
 |:-:|---|---|---|---|
 | 🪟 | **Windows 10/11** (64-bit) | [**SrpskiTitlovi-Setup.exe**](https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi-Setup.exe) | <!--win-->0.4.12 · 2026-12-18<!--/win--> | NVIDIA GPU: fast · without one: on the CPU, slower |
-| 🍎 | **macOS 13+** (Apple Silicon M1–M4) | [**SrpskiTitlovi.dmg**](https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi.dmg) | <!--mac-->0.4.12 · 2026-12-18<!--/mac--> | M-chip GPU (MLX): fast |
+| 🍎 | **macOS 13+** (Apple Silicon M1–M4) | [**SrpskiTitlovi.dmg**](https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi.dmg) | <!--mac-->0.4.14 · 2026-12-18<!--/mac--> | M-chip GPU (MLX): fast |
 
 > Requires Google Chrome. Installation downloads about 1–3 GB (Python, libraries and the speech
 > model); after that everything works offline, except downloading the audio of the videos themselves.

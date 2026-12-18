@@ -7,10 +7,10 @@
     "date": "2026-12-18"
   },
   "mac": {
-    "version": "0.4.12",
+    "version": "0.4.14",
     "url": "https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi.dmg",
-    "sha256": "4be5da57fdfaa75333738deea30b6048524b80fd322d38346cff455bf12024b4",
-    "size": 15700047,
+    "sha256": "48afbbd317f42f0b678d71d75a2c536a7e55f7dd6a6cb4dbde839556cbdce668",
+    "size": 15702570,
     "date": "2026-12-18"
   }
 }
