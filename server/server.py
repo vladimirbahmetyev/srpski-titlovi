@@ -8,7 +8,7 @@ API (только 127.0.0.1):
   POST /jobs/<id>/stop   -> остановить (прогресс сохраняется; POST /jobs продолжит)
   POST /jobs/<id>/detach -> вкладку с видео закрыли: пауза, если никто больше не смотрит
   POST /jobs/<id>/delete -> удалить полностью (остановить, стереть субтитры и аудио)
-  POST /jobs/<id>/redo   -> распознать заново с начала (стереть субтитры, поставить снова)
+  POST /jobs/<id>/redo   {"start": 123.4} -> распознать заново (стереть субтитры; сначала — с этого места)
   POST /pause_all       {"paused": true|false}  -> общая пауза / продолжить всё
   POST /shutdown        -> выключиться (установщик при обновлении)
   Все POST — только с Content-Type: application/json.
@@ -35,6 +35,11 @@ LANGUAGE = os.environ.get("WHISPER_LANG", "sr")
 CHUNK = 90.0      # секунд аудио за один проход: после перемотки переключаемся быстро
 TAIL = 2.0        # хвост куска отбрасываем, чтобы не резать фразы на стыке
 MAX_WORD_SEC = 4.0  # слово дольше — Whisper «проглотил» речь: распознаём оттуда заново
+GAP_SEC = 8.0     # пустота между репликами длиннее — распознаём её заново короткими кусками
+GAP_PIECE = 15.0  # на коротких кусках Whisper не пропускает реплики, которые теряет на 90 с
+# что Whisper «слышит» в тишине и музыке; при заполнении пустот такое отбрасываем
+GAP_HALLUCINATIONS = {"hvala", "hvala vam", "hvala na pažnji", "hvala na gledanju",
+                      "hvala što ste gledali", "pretplatite se", "titlovi", "prevod"}
 SR = 16000
 VIEWER_TIMEOUT = 180  # с: нет вестей от вкладки дольше — видео никто не смотрит (фоновые вкладки
                       # Chrome опрашивает раз в минуту, поэтому меньше нельзя)
@@ -499,6 +504,35 @@ def split_cues(seg, offset):
     return cues
 
 
+def fill_gap(job, model, audio, a, b):
+    """Распознать пустоту [a, b] заново короткими кусками.
+
+    Whisper на 90-секундном куске иногда молча пропускает целый диалог (видео без субтитров
+    по полминуты), а на кусках по 15 с находит его. В настоящей тишине и музыке он «слышит»
+    дежурные фразы — их отбрасываем.
+    """
+    t = a
+    while t < b - 0.5:
+        if interrupted(job):
+            return
+        e = min(t + GAP_PIECE, b)
+        nxt = e
+        for s in model.transcribe(audio[int(t * SR): int(e * SR)], LANGUAGE):
+            # фразу на стыке не режем: следующий кусок начнём с неё
+            if e < b and t + s.end > e - 1.0 and s.start > 1.0:
+                nxt = t + s.start
+                break
+            text = s.text.strip()
+            if (not text or (s.no_speech_prob > 0.6 and s.avg_logprob < -1.0)
+                    or re.sub(r"[^\w\s]", "", to_script(text, "latin")).strip().lower() in GAP_HALLUCINATIONS):
+                continue
+            cues = split_cues(s, t)
+            with job.lock:
+                job.segments.extend(cues)
+        t = nxt
+    print(f"[job] {job.id}: пустота {a:.0f}–{b:.0f} с распознана заново", flush=True)
+
+
 def drop_from_stretched_word(seg):
     """Обрезать сегмент перед словом длиннее MAX_WORD_SEC -> (сегмент или None, начало слова).
 
@@ -577,8 +611,9 @@ def delete_job(jid):
     print(f"[job] {jid} удалено", flush=True)
 
 
-def redo_job(jid):
-    """Распознать заново с начала: как «удалить» и выбрать видео снова, одним действием."""
+def redo_job(jid, start=0):
+    """Распознать заново: как «удалить» и выбрать видео снова, одним действием.
+    start — где сейчас смотрят: оттуда распознаём в первую очередь."""
     with jobs_lock:
         old = jobs.get(jid)
     url = old.url if old else None
@@ -595,7 +630,7 @@ def redo_job(jid):
         old.idle.wait(timeout=30)
     remove_files(jid)
     print(f"[job] {jid} распознаю заново", flush=True)
-    return submit(url, 0, background=True)
+    return submit(url, start, background=True)
 
 
 def finish_interrupted(job):
@@ -638,6 +673,8 @@ def run_job(job):
         segments = model.transcribe(piece, LANGUAGE)
         done_to = p
         cut = False
+        heard_to = p     # конец последней реплики: пустоты после неё проверяем отдельно
+        gaps = []
         for s in segments:
             if interrupted(job):
                 cut = True  # прервали посреди куска
@@ -652,10 +689,13 @@ def run_job(job):
                 print(f"[job] {job.id}: на {p + skipped:.0f} с пропущена речь — распознаю заново",
                       flush=True)
                 b = p + skipped
+            if s is not None and p + s.start - heard_to > GAP_SEC:
+                gaps.append((heard_to, p + s.start))
             if s is not None and s.text.strip() and not (s.no_speech_prob > 0.6 and s.avg_logprob < -1.0):
                 cues = split_cues(s, p)
                 with job.lock:
                     job.segments.extend(cues)
+                heard_to = max(heard_to, b)
             done_to = b
             if skipped:
                 cut = True
@@ -664,8 +704,14 @@ def run_job(job):
             pass  # распознано только до последнего сегмента — остальное доделаем потом
         elif is_edge:
             done_to = end
+            if end - heard_to > GAP_SEC:
+                gaps.append((heard_to, end))
         elif done_to <= p:
-            done_to = end - TAIL  # тишина: речи в куске не было
+            done_to = end - TAIL  # Whisper не услышал речи: проверим короткими кусками
+            if done_to - heard_to > GAP_SEC:
+                gaps.append((heard_to, done_to))
+        for a, b in gaps:
+            fill_gap(job, model, audio, a, b)
         if done_to > p:
             with job.lock:
                 job.mark(p, done_to)
@@ -789,8 +835,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         m = re.fullmatch(r"/jobs/([\w.-]+)/redo", path)
         if m:
+            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             try:
-                job = redo_job(m.group(1))
+                job = redo_job(m.group(1), data.get("start", 0))
             except KeyError:
                 return self.send(404, {"error": "нет такой задачи"})
             except Exception as e:

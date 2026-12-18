@@ -242,12 +242,13 @@ function redoButton(j) {
     }
     confirmRedoId = null;
     clearTimeout(confirmTimer);
-    const res = await runAction(j.id, 'Начинаю заново…', () => ask({ type: 'redo', id: j.id }));
-    // если видео открыто на текущей вкладке — пусть страница сбросит старые субтитры и ждёт новые
-    if (res?.ok !== false) {
-      const tab = await activeTab();
-      chrome.tabs.sendMessage(tab.id, { type: 'resumed', id: j.id }).catch(() => {});
-    }
+    // видео открыто на этой вкладке — распознаём в первую очередь с того места, где смотрят
+    const tab = await activeTab();
+    const pos = await chrome.tabs.sendMessage(tab.id, { type: 'position', id: j.id }).catch(() => null);
+    const start = Math.max(0, +pos?.t || 0);
+    const res = await runAction(j.id, 'Начинаю заново…', () => ask({ type: 'redo', id: j.id, start }));
+    // пусть страница сбросит старые субтитры и ждёт новые
+    if (res?.ok !== false) chrome.tabs.sendMessage(tab.id, { type: 'resumed', id: j.id }).catch(() => {});
   });
   return b;
 }

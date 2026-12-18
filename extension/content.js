@@ -393,6 +393,9 @@
       case 'deleted':
         if (session && session.jobId === msg.id) stopSession();
         return false;
+      case 'position':  // popup: где сейчас смотрят это видео («заново» — с этого места)
+        if (session && session.jobId === msg.id) reply({ t: session.video.currentTime || 0 });
+        return false;
       case 'resumed':
         if (session && session.jobId === msg.id) session.begin();
         return false;

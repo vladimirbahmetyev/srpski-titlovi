@@ -322,3 +322,42 @@ def test_redo_from_disk_after_restart(api):
 
 def test_redo_unknown_404(api):
     assert api.post("/jobs/youtube-nope/redo")[0] == 404
+
+
+def test_gap_is_filled_with_short_pieces(api, monkeypatch):
+    """Whisper на длинном куске пропустил реплики 5–30 с — пустоту распознаём кусками по 15 с;
+    «Hvala vam.» в тишине (галлюцинация) отбрасываем."""
+    from types import SimpleNamespace as NS
+    pieces = []
+
+    def seg(a, b, text):
+        return NS(start=a, end=b, text=text, words=None, no_speech_prob=0.0, avg_logprob=-0.1)
+
+    def transcribe(audio, language):
+        length = round(len(audio) / server.SR)
+        pieces.append(length)
+        if length > server.GAP_PIECE:       # основной кусок: дыра между 5 и 30 с
+            yield seg(0.0, 5.0, " početak")
+            yield seg(30.0, 40.0, " kraj")
+        elif len(pieces) == 2:              # 5–20 с: реплика
+            yield seg(1.0, 4.0, " izgubljena replika")
+        else:                               # 20–30 с: тишина, Whisper «слышит» спасибо
+            yield seg(0.0, 2.0, " Hvala vam.")
+
+    monkeypatch.setattr(api.model, "transcribe", transcribe)
+    jid = start(api, "VidGap000001", duration=40)
+    wait_status(api, jid, "done")
+    segs = api.get(f"/jobs/{jid}")[1]["segments"]
+    assert pieces == [40, 15, 10]
+    assert sorted((s["start"], s["text"]) for s in segs) == [
+        (0.0, "početak"), (6.0, "izgubljena replika"), (30.0, "kraj")]
+
+
+def test_redo_starts_from_given_position(api):
+    """«Заново» с середины видео: сначала распознаётся то, что смотрят сейчас."""
+    jid = start(api, "VidRedo00004", duration=300)
+    wait_status(api, jid, "done")
+    api.model.delay = 0.02
+    assert api.post(f"/jobs/{jid}/redo", {"start": 200})[0] == 200
+    first = api.wait_for(lambda: api.get(f"/jobs/{jid}")[1].get("segments"), what="первые строки")
+    assert first[0]["start"] >= 200

@@ -145,8 +145,23 @@ test('«↻ заново»: подтверждение, запрос, вклад
 
   redoBtn().click();
   await until(() => p.sent.some((m) => m.type === 'redo'), 'запрос «заново»');
-  assert.deepEqual(p.sent.find((m) => m.type === 'redo'), { type: 'redo', id: 'done1' });
+  assert.deepEqual(p.sent.find((m) => m.type === 'redo'), { type: 'redo', id: 'done1', start: 0 });
   await until(() => p.toTab.some((m) => m.type === 'resumed' && m.id === 'done1'), 'вкладка узнала');
+});
+
+test('«↻ заново» у видео, открытого на вкладке, — с того места, где смотрят', async (t) => {
+  const p = popup({ handlers: { redo: () => ({ ok: true, data: { id: 'done1' } }) } });
+  t.after(p.dispose);
+  p.chrome.tabs.sendMessage = async (tabId, msg) => {
+    p.toTab.push(msg);
+    return msg.type === 'position' && msg.id === 'done1' ? { t: 1325.4 } : undefined;
+  };
+  const redoBtn = () => p.item('done1')?.querySelector('button.redo');
+  await until(redoBtn, 'кнопка «заново»');
+  redoBtn().click();
+  redoBtn().click();
+  await until(() => p.sent.some((m) => m.type === 'redo'), 'запрос «заново»');
+  assert.deepEqual(p.sent.find((m) => m.type === 'redo'), { type: 'redo', id: 'done1', start: 1325.4 });
 });
 
 test('подтверждения «заново» и «удалить» не висят одновременно', async (t) => {
