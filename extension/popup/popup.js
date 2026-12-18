@@ -108,10 +108,17 @@ async function runAction(id, label, fn) {
   return res;
 }
 
+let renderedKey = '';
+
 function renderJobs(jobs) {
   lastJobs = jobs;
   // удалённое сервер больше не отдаёт — можно забыть
   for (const id of hiddenIds) if (!jobs.some((j) => j.id === id)) hiddenIds.delete(id);
+  // Перерисовываем, только если что-то изменилось: иначе кнопки пересоздаются каждые 1,5 с,
+  // и клик, попавший между нажатием и отпусканием мыши, теряется («удалить» не срабатывало).
+  const key = JSON.stringify([jobs, [...pending], [...failed], [...hiddenIds], confirmDeleteId]);
+  if (key === renderedKey) return;
+  renderedKey = key;
   const visible = jobs.filter((j) => !hiddenIds.has(j.id));
   const ul = $('jobs');
   $('jobsEmpty').hidden = visible.length > 0;
