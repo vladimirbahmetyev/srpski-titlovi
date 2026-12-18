@@ -1,16 +1,16 @@
 {
   "windows": {
-    "version": "0.4.8",
+    "version": "0.4.10",
     "url": "https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi-Setup.exe",
-    "sha256": "7647d262bf8fc643888f4c37a20f599fbaed4682b5ee8347cc8495288b331758",
-    "size": 12722234,
+    "sha256": "252c466c6b07e1b7916ceb9a78474e3376c540cf243b380ce0a312b31aed136a",
+    "size": 12722467,
     "date": "2026-12-18"
   },
   "mac": {
-    "version": "0.4.8",
+    "version": "0.4.10",
     "url": "https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi.dmg",
-    "sha256": "558f6febffba254cd01350b1b8e2c399f847435f5c0fa222a4fae4792222cbd6",
-    "size": 15702265,
+    "sha256": "cd65d72768093cc6bc37b23b199e56930bea450e9ede902e5e409ca28bb2f666",
+    "size": 15697587,
     "date": "2026-12-18"
   }
 }
