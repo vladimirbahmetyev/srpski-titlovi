@@ -72,7 +72,11 @@ if ! "$RES/uv" sync --project "$RES/app/server" --frozen >>"$LOG" 2>&1; then
   osascript -e 'display alert "Srpski titlovi" message "Не удалось установить компоненты. Проверьте интернет и запустите ещё раз.\n\nПодробности: ~/Library/Application Support/SrpskiTitlovi/install.log"'
   exit 1
 fi
-exec "$DATA/env/bin/python" "$RES/app/server/tray.py"
+# Python — отдельным процессом, не exec: иначе он работает «под именем» .app, а его файл
+# лежит вне бандла, и macOS 26+ не показывает значок в строке меню (сцена NSStatusItem
+# не создаётся). Запускалка сразу выходит, значок и сервер живут в python.
+nohup "$DATA/env/bin/python" "$RES/app/server/tray.py" >>"$DATA/tray.log" 2>&1 &
+disown
 EOF
 chmod +x "$APP/Contents/MacOS/SrpskiTitlovi"
 
