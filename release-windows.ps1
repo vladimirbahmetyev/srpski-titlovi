@@ -43,7 +43,7 @@ $latest | Add-Member -NotePropertyName windows -NotePropertyValue $entry -Force
 [IO.File]::WriteAllText($latestPath, ($latest | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
 
 git add releases/SrpskiTitlovi-Setup.exe releases/latest.json README.md
-git commit -m "Windows-установщик $version"
+git commit -m "Windows installer $version"
 if ($LASTEXITCODE) { throw 'git commit не удался' }
 if (-not $NoPush) {
   git pull --rebase --autostash    # на случай, если с Mac уже запушили свой установщик

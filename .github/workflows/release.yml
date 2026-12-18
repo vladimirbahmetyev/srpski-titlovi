@@ -135,7 +135,7 @@ jobs:
       - name: Commit и push
         env:
           VERSION: ${{ needs.check.outputs.version }}
-          BUILT: ${{ needs.mac.result == 'success' && needs.windows.result == 'success' && 'Windows и Mac' || needs.mac.result == 'success' && 'Mac' || 'Windows' }}
+          BUILT: ${{ needs.mac.result == 'success' && needs.windows.result == 'success' && 'Windows and Mac' || needs.mac.result == 'success' && 'Mac' || 'Windows' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -143,6 +143,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "Нечего выкладывать (сборка устарела: в main уже новая версия)"; exit 0
           fi
-          git commit -m "Установщики $VERSION ($BUILT)"
+          git commit -m "Installers $VERSION ($BUILT)"
           git pull --rebase
           git push

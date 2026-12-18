@@ -51,7 +51,7 @@ json.dump(latest, open(path, "w", encoding="utf-8"), indent=2)
 EOF
 
 git add releases/SrpskiTitlovi.dmg releases/latest.json README.md
-git commit -m "Mac-установщик $VERSION"
+git commit -m "Mac installer $VERSION"
 if [ "$PUSH" = 1 ]; then
   git pull --rebase --autostash   # на случай, если с Windows уже запушили свой установщик
   git push
