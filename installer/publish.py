@@ -30,9 +30,32 @@ def repo_url():
     return re.sub(r"^git@github\.com:", "https://github.com/", url)
 
 
+def built_version():
+    """Версия, из которой собран установщик: manifest.json того коммита, что запустил сборку.
+
+    Публикация идёт поверх свежего main, а там может быть уже более новая версия
+    (запушили, пока шла сборка). Брать версию из рабочей копии нельзя: старый
+    установщик попал бы в latest.json под новым номером, и программы обновлялись бы по кругу.
+    """
+    sha = os.environ.get("GITHUB_SHA")
+    if not sha:
+        return None
+    have = subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], cwd=ROOT,
+                          capture_output=True).returncode == 0
+    if not have:  # в CI checkout неглубокий — докачиваем один коммит
+        subprocess.run(["git", "fetch", "-q", "--depth=1", "origin", sha], cwd=ROOT, check=True)
+    text = subprocess.check_output(["git", "show", f"{sha}:extension/manifest.json"], cwd=ROOT, text=True)
+    return json.loads(text)["version"]
+
+
 def main(platform, src):
     name, marker = TARGETS[platform]
     version = json.loads((ROOT / "extension/manifest.json").read_text("utf-8"))["version"]
+    built = built_version()
+    if built and built != version:
+        print(f"{platform}: собрано из {built}, а в main уже {version} — не выкладываю, "
+              f"установщик {version} соберёт свой запуск")
+        return
     today = str(datetime.date.today())
 
     dst = ROOT / "releases" / name
