@@ -1011,6 +1011,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(STATIC[u.path])
         if u.path == "/app/info":
             return self.send(200, {"version": VERSION, "ext_path": str(EXT_DIR), "data": str(DATA),
+                                   "platform": sys.platform,
                                    "extension_seen": EXT_SEEN.exists(), "device": DEVICE_INFO})
         m = re.fullmatch(r"/jobs/([\w.-]+)/srt", u.path)
         if m:
@@ -1108,10 +1109,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, submit_local(picked).summary())
             except ValueError as e:
                 return self.send(400, {"error": str(e)})
-        m = re.fullmatch(r"/jobs/([\w.-]+)/mp4", path)
+        # видео с дорожками субтитров; /mp4 — старый адрес (MP4)
+        m = re.fullmatch(r"/jobs/([\w.-]+)/(video|mp4)", path)
         if m:
+            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            fmt = "mp4" if m.group(2) == "mp4" else data.get("format")
             try:
-                return self.send(200, exports().start(m.group(1)))
+                return self.send(200, exports().start(m.group(1), fmt))
             except KeyError:
                 return self.send(404, {"error": t("no_job"), "code": "no_job"})
             except ValueError as e:

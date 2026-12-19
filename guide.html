@@ -177,6 +177,12 @@
         <option value="cyrillic">Ћирилица</option>
       </select>
     </label>
+    <label class="script" title=""><span data-l="videoFormat"></span>
+      <select id="videoFormat">
+        <option value="mkv" data-l="fmtMkv"></option>
+        <option value="mp4" data-l="fmtMp4"></option>
+      </select>
+    </label>
   </div>
   <section class="card">
     <ul id="jobs" class="jobs"></ul>
@@ -276,15 +282,18 @@ const L = {
   pdfMaking: ['Собираю PDF…', 'Making the PDF…'],
   srtTitle: ['Скачать субтитры файлом SRT: плееры подхватывают его рядом с видео',
     'Download subtitles as an SRT file: players pick it up next to the video'],
-  mp4Title: ['Скачать видео (до 1080p) с дорожками субтитров Latinica и Ћирилица в «Видео» › Srpski titlovi',
-    'Download the video (up to 1080p) with Latinica and Ћирилица subtitle tracks to Videos › Srpski titlovi'],
-  mp4Starting: ['Запускаю MP4…', 'Starting MP4…'],
-  mp4Downloading: ['MP4: скачиваю видео · {pct}%', 'MP4: downloading the video · {pct}%'],
-  mp4Muxing: ['MP4: добавляю субтитры…', 'MP4: adding subtitles…'],
-  mp4Done: ['MP4 готов', 'MP4 is ready'],
-  mp4Show: ['📂 Показать MP4', '📂 Show MP4'],
+  mp4Title: ['Скачать видео (до 1080p) с дорожками субтитров Latinica и Ћирилица (не впечатанными) в «Видео» › Srpski titlovi',
+    'Download the video (up to 1080p) with Latinica and Ћирилица subtitle tracks (not burned in) to Videos › Srpski titlovi'],
+  mp4Starting: ['Запускаю {fmt}…', 'Starting {fmt}…'],
+  mp4Downloading: ['{fmt}: скачиваю видео · {pct}%', '{fmt}: downloading the video · {pct}%'],
+  mp4Muxing: ['{fmt}: добавляю субтитры…', '{fmt}: adding subtitles…'],
+  mp4Done: ['{fmt} готов', '{fmt} is ready'],
+  mp4Show: ['📂 Показать {fmt}', '📂 Show {fmt}'],
   mp4ShowTitle: ['Показать файл в папке', 'Show the file in its folder'],
-  mp4Error: ['MP4: {e}', 'MP4: {e}'],
+  mp4Error: ['{fmt}: {e}', '{fmt}: {e}'],
+  videoFormat: ['Видео', 'Video'],
+  fmtMkv: ['MKV — Windows, VLC, Android', 'MKV: Windows, VLC, Android'],
+  fmtMp4: ['MP4 — iPhone, Mac', 'MP4: iPhone, Mac'],
 };
 const tr = (k, vars = {}) => (L[k]?.[ru ? 0 : 1] ?? globalThis.I18N_STRINGS?.[k]?.[ru ? 0 : 1] ?? k)
   .replace(/\{(\w+)\}/g, (m, v) => (v in vars ? vars[v] : m));
@@ -444,17 +453,18 @@ function item(j) {
   if (ex) {
     const e = document.createElement('span');
     const pctEx = Math.round((ex.progress || 0) * 100);
+    const fmt = (ex.format || 'mp4').toUpperCase();
     if (ex.state === 'downloading' || ex.state === 'muxing') {
       e.className = 'state active';
       const sp = document.createElement('i'); sp.className = 'spinner';
-      e.append(sp, ex.state === 'muxing' ? tr('mp4Muxing') : tr('mp4Downloading', { pct: pctEx }));
+      e.append(sp, ex.state === 'muxing' ? tr('mp4Muxing', { fmt }) : tr('mp4Downloading', { fmt, pct: pctEx }));
     } else if (ex.state === 'done') {
-      e.className = 'state done'; e.textContent = tr('mp4Done'); e.title = ex.file || '';
+      e.className = 'state done'; e.textContent = tr('mp4Done', { fmt }); e.title = ex.file || '';
       // папка, куда лёг файл: «Видео\\Srpski titlovi» или рядом с исходником
       const dir = (ex.file || '').replace(/[\\/][^\\/]*$/, '');
       if (dir) e.textContent += ` · ${dir.split(/[\\/]/).slice(-2).join(' › ')}`;
     } else if (ex.state === 'error') {
-      e.className = 'state error'; e.textContent = tr('mp4Error', { e: ex.error || '' });
+      e.className = 'state error'; e.textContent = tr('mp4Error', { fmt, e: ex.error || '' });
     }
     meta.append(e);
   }
@@ -474,12 +484,15 @@ function item(j) {
     actions.append(btn('SRT', 'soft', () => act(j.id, tr('pdfMaking').replace('PDF', 'SRT'), () => download(j, 'srt')), tr('srtTitle')));
     const ex = exportsState[j.id];
     if (ex?.state === 'done') {
-      actions.append(btn(tr('mp4Show'), 'soft', () => act(j.id, tr('mp4Show'),
+      const shown = (ex.format || 'mp4').toUpperCase();
+      actions.append(btn(tr('mp4Show', { fmt: shown }), 'soft', () => act(j.id, tr('mp4Show', { fmt: shown }),
         () => api(`/exports/${encodeURIComponent(j.id)}/reveal`, {})), tr('mp4ShowTitle')));
     } else {
       const running = ex && ['downloading', 'muxing'].includes(ex.state);
-      const b = btn('MP4', 'soft', () => act(j.id, tr('mp4Starting'), async () => {
-        exportsState = { ...exportsState, [j.id]: await api(`/jobs/${encodeURIComponent(j.id)}/mp4`, {}) };
+      const fmt = $('videoFormat').value;
+      const b = btn(fmt.toUpperCase(), 'soft', () => act(j.id, tr('mp4Starting', { fmt: fmt.toUpperCase() }), async () => {
+        exportsState = { ...exportsState,
+          [j.id]: await api(`/jobs/${encodeURIComponent(j.id)}/video`, { format: fmt }) };
       }), tr('mp4Title'));
       b.disabled = !!running;
       actions.append(b);
@@ -530,6 +543,13 @@ async function download(j, kind) {
 
 $('script').value = localStorage.getItem('pdfScript') || 'latin';
 $('script').addEventListener('change', () => localStorage.setItem('pdfScript', $('script').value));
+// формат видео: встроенные субтитры Медиаплеер Windows видит только в MKV, iPhone/Mac — только MP4.
+// Пока не выбран — по системе (её сообщает /app/info)
+$('videoFormat').value = localStorage.getItem('videoFormat') || 'mkv';
+$('videoFormat').addEventListener('change', () => {
+  localStorage.setItem('videoFormat', $('videoFormat').value);
+  renderedKey = ''; render(lastJobs);  // на кнопках — выбранный формат
+});
 
 // своё видео с диска: окно выбора открывает сервер (браузер путь к файлу не отдаёт)
 $('pickLocal').title = tr('pickLocalTitle');
@@ -567,6 +587,10 @@ async function poll() {
       const info = await api('/app/info');
       infoLoaded = true;
       setExtPath(info.ext_path);
+      if (!localStorage.getItem('videoFormat')) {
+        $('videoFormat').value = info.platform === 'darwin' ? 'mp4' : 'mkv';
+        renderedKey = '';
+      }
       $('version').textContent = (ru ? 'версия ' : 'version ') + info.version;
       $('version').hidden = false;
       $('footer').innerHTML = '';

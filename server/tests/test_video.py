@@ -114,7 +114,7 @@ def test_mp4_export_flow(api, mp4_exports):
     assert st["srt"] == [str(lat), str(cyr)]
     assert lat.read_bytes().startswith(b"\xef\xbb\xbf")  # BOM: плееры Windows узнают UTF-8
     assert "Zdravo" in lat.read_text("utf-8-sig") and "Здраво" in cyr.read_text("utf-8-sig")
-    assert not list((mp4_exports.work).glob("mp4-*"))  # временная папка убрана
+    assert not list((mp4_exports.work).glob("video-*"))  # временная папка убрана
     assert mp4_exports.calls == ["https://www.youtube.com/watch?v=Vid00000m01"]
 
     assert api.post(f"/exports/{jid}/reveal")[0] == 200
@@ -162,3 +162,25 @@ def test_reveal_quotes_only_the_path(monkeypatch, tmp_path):
     f = tmp_path / "Ivana Živojinović Kako sam.mp4"
     video.reveal(f)
     assert got == [f'explorer /select,"{f}"']
+
+
+def test_mkv_export_has_titled_tracks_and_no_side_srt(api, mp4_exports):
+    """MKV — для Медиаплеера Windows: встроенные дорожки он видит только в MKV."""
+    jid = start(api, "Vid00000k01", duration=10)
+    wait_status(api, jid, "done")
+    code, st = api.post(f"/jobs/{jid}/video", {"format": "mkv"})
+    assert code == 200 and st["format"] == "mkv"
+    api.wait_for(lambda: api.get("/exports")[1].get(jid, {}).get("state") == "done", 30, what="MKV готов")
+    st = api.get("/exports")[1][jid]
+    out = mp4_exports.out / "Видео Vid00000k01.mkv"
+    assert st["file"] == str(out) and st["format"] == "mkv" and st["srt"] == []
+    info = streams(out)
+    assert info.count("Subtitle: subrip") == 2 and "Latinica" in info and "Ћирилица" in info
+    assert not list(mp4_exports.out.glob("*.srt"))  # те же субтитры второй раз плееру не нужны
+
+
+def test_unknown_format_falls_back_to_default(api, mp4_exports):
+    jid = start(api, "Vid00000k02", duration=10)
+    wait_status(api, jid, "done")
+    assert api.post(f"/jobs/{jid}/video", {"format": "avi"})[1]["format"] == video.DEFAULT_FORMAT
+    api.wait_for(lambda: api.get("/exports")[1][jid]["state"] == "done", 30)

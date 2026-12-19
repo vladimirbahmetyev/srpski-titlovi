@@ -53,16 +53,16 @@ and click the player. The first lines appear in 10–30 seconds.
 - **PDF.** **PDF** next to a video on the app page downloads its subtitles as whole sentences
   with timestamps (each linked to that moment of the video), in Latin or Cyrillic script. **Open the app page ↗**
   in the popup opens the page.
-- **SRT and MP4.** **SRT** downloads the subtitle file; players such as VLC load it next to
-  the video. **MP4** downloads the video (up to 1080p, H.264) and adds two subtitle tracks,
-  Latinica and Ћирилица, without re-encoding; the file goes to Videos › Srpski titlovi
-  (Movies on macOS), and **Show MP4** opens it there. Next to it go `<name>.srt` (Latin) and
-  `<name>.sr-Cyrl.srt`: Windows Media Player ignores subtitle tracks inside MP4 but loads a
-  same-name SRT.
+- **SRT and video.** **SRT** downloads the subtitle file; players such as VLC load it next to
+  the video. **MKV** / **MP4** downloads the video (up to 1080p, H.264) with two subtitle
+  tracks, Latinica and Ћирилица, not burned in and without re-encoding, to
+  Videos › Srpski titlovi (Movies on macOS); **Show** opens it there. Pick the format on the
+  page: Windows Media Player shows embedded subtitles only in MKV, iPhone and QuickTime play
+  only MP4. An MP4 also gets `<name>.srt` and `<name>.sr-Cyrl.srt` next to it for Windows.
 - **Videos on this computer.** **＋ Video from this computer** on the app page opens a file
   picker; the file is recognized in place, without copying, and resumes after a restart.
-  Its **MP4** goes next to the original as `<name> (titlovi).mp4`, or `.mkv` with SRT tracks
-  when the codecs do not fit MP4.
+  Its video goes next to the original as `<name> (titlovi).mkv` or `.mp4` (MKV when the
+  codecs do not fit MP4).
 - **Library.** Finished subtitles are cached and load instantly on rewatch; unfinished work
   resumes after a restart. Per video, **↻** re-recognizes from the current position and
   **✕** deletes. **⏸ Pause all** stops all recognition, e.g. while gaming.

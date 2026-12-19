@@ -20,6 +20,11 @@ VIDEO_FORMAT = ("bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]/"
                 "b[ext=mp4][vcodec^=avc1][height<=1080]/"
                 "bv*[height<=1080]+ba/b")
 TRACKS = [("latin", "Latinica"), ("cyrillic", "Ћирилица")]
+# Встроенные дорожки субтитров Windows (Медиаплеер, «Кино и ТВ») видит только в MKV: в MP4 —
+# ни одной (проверено через Windows.Media: MediaPlaybackItem.TimedMetadataTracks). iPhone и
+# QuickTime, наоборот, MKV не открывают. Поэтому формат выбирают: по умолчанию MKV на Windows.
+FORMATS = ("mkv", "mp4")
+DEFAULT_FORMAT = "mkv" if sys.platform == "win32" else "mp4"
 # SRT рядом с видео: Медиаплеер Windows дорожки субтитров внутри MP4 не видит, а файл
 # с тем же именем подхватывает сам (латиница); кириллицу выбирают в «Choose subtitle file»
 SIDE_SRT = [("latin", ".srt"), ("cyrillic", ".sr-Cyrl.srt")]
@@ -172,7 +177,8 @@ class Exports:
         with self.lock:
             self.items.setdefault(jid, {}).update(kw, updated=time.time())
 
-    def start(self, jid):
+    def start(self, jid, fmt=None):
+        fmt = fmt if fmt in FORMATS else DEFAULT_FORMAT
         data = self.transcript(jid, "latin")
         if data is None:
             raise KeyError(jid)
@@ -185,15 +191,15 @@ class Exports:
             if cur and cur.get("state") in ("downloading", "muxing"):
                 return dict(cur)  # уже идёт
             state = "muxing" if local_source(data["url"]) else "downloading"  # своё видео не качаем
-            self.items[jid] = {"state": state, "progress": 0.0, "error": None,
+            self.items[jid] = {"state": state, "progress": 0.0, "error": None, "format": fmt,
                                "file": None, "updated": time.time()}
-        threading.Thread(target=self._run, args=(jid, data), name=f"mp4-{jid}", daemon=True).start()
+        threading.Thread(target=self._run, args=(jid, data, fmt), name=f"video-{jid}", daemon=True).start()
         return self.status()[jid]
 
     # ------------------------------------------------------------ работа
 
-    def _run(self, jid, data):
-        tmp = self.work / f"mp4-{jid}"
+    def _run(self, jid, data, fmt=DEFAULT_FORMAT):
+        tmp = self.work / f"video-{jid}"
         try:
             shutil.rmtree(tmp, ignore_errors=True)
             tmp.mkdir(parents=True)
@@ -204,7 +210,7 @@ class Exports:
                     raise FileNotFoundError(str(local))
                 src = local
             else:
-                print(f"[mp4] {jid}: скачиваю видео", flush=True)
+                print(f"[video] {jid}: скачиваю видео", flush=True)
                 src = self.download_video(data["url"], tmp, lambda p: self._set(jid, progress=round(p, 4)))
             self._set(jid, state="muxing", progress=1.0)
             subs = []
@@ -217,16 +223,20 @@ class Exports:
             name = export.filename(data.get("title"), "")
             if local is not None:
                 out_dir, name = local.parent, f"{local.stem} (titlovi)"
-            try:
-                self.mux(src, subs, tmp / "out.mp4")
-                made, ext = tmp / "out.mp4", ".mp4"
-            except RuntimeError as e:
-                if local is None:
-                    raise
-                # кодеки файла не помещаются в MP4 (бывает у MKV/AVI) — MKV с дорожками SRT
-                print(f"[mp4] {jid}: в MP4 не собрать ({e}) — делаю MKV", flush=True)
+            if fmt == "mkv":
                 self.mux(src, subs, tmp / "out.mkv", sub_codec="srt")
                 made, ext = tmp / "out.mkv", ".mkv"
+            else:
+                try:
+                    self.mux(src, subs, tmp / "out.mp4")
+                    made, ext = tmp / "out.mp4", ".mp4"
+                except RuntimeError as e:
+                    if local is None:
+                        raise
+                    # кодеки файла не помещаются в MP4 (бывает у MKV/AVI) — MKV с дорожками SRT
+                    print(f"[video] {jid}: в MP4 не собрать ({e}) — делаю MKV", flush=True)
+                    self.mux(src, subs, tmp / "out.mkv", sub_codec="srt")
+                    made, ext = tmp / "out.mkv", ".mkv"
             try:
                 out_dir.mkdir(parents=True, exist_ok=True)
                 out = unique_path(out_dir, name + ext)
@@ -235,9 +245,12 @@ class Exports:
                 # в эту папку писать нельзя — в «Загрузки»
                 out = unique_path(downloads_dir(), name + ext)
                 shutil.move(str(made), out)
-            side = self.write_side_srt(jid, out)
-            self._set(jid, state="done", file=str(out), size=out.stat().st_size, srt=[str(f) for f in side])
-            print(f"[mp4] {jid}: готово — {out} ({out.stat().st_size // 2**20} МБ)", flush=True)
+            # SRT рядом — только для MP4: Медиаплеер Windows дорожек внутри MP4 не видит. В MKV
+            # они видны, а внешний SRT дал бы в плеере те же субтитры второй раз
+            side = self.write_side_srt(jid, out) if ext == ".mp4" else []
+            self._set(jid, state="done", file=str(out), format=ext[1:], size=out.stat().st_size,
+                      srt=[str(f) for f in side])
+            print(f"[video] {jid}: готово — {out} ({out.stat().st_size // 2**20} МБ)", flush=True)
         except Exception as e:
             traceback.print_exc()
             self._set(jid, state="error", error=str(e)[:300])
