@@ -924,6 +924,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_download(self, body, ctype, name):
+        ext = Path(name).suffix
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Disposition",
+                         f"attachment; filename=\"subtitles{ext}\"; filename*=UTF-8''{quote(name)}")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def send(self, code, obj):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
@@ -943,6 +953,19 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/app/info":
             return self.send(200, {"version": VERSION, "ext_path": str(EXT_DIR), "data": str(DATA),
                                    "extension_seen": EXT_SEEN.exists(), "device": DEVICE_INFO})
+        m = re.fullmatch(r"/jobs/([\w.-]+)/srt", u.path)
+        if m:
+            import export
+            data = transcript_for(m.group(1), q.get("script", ["latin"])[0])
+            if data is None:
+                return self.send(404, {"error": t("no_job"), "code": "no_job"})
+            if not data["segments"]:
+                return self.send(409, {"error": t("pdf_empty")})
+            return self.send_download(export.make_srt(data["segments"]).encode("utf-8"),
+                                      "application/x-subrip; charset=utf-8",
+                                      export.filename(data["title"], ".srt"))
+        if u.path == "/exports":
+            return self.send(200, exports().status())
         m = re.fullmatch(r"/jobs/([\w.-]+)/pdf", u.path)
         if m:
             import export  # fpdf2 грузим только когда нужен PDF
@@ -952,15 +975,8 @@ class Handler(BaseHTTPRequestHandler):
             if not data["segments"]:
                 return self.send(409, {"error": t("pdf_empty")})
             body = export.make_pdf(data)
-            name = export.filename(data["title"])
             print(f"[pdf] {m.group(1)}: {len(data['segments'])} реплик, {len(body) // 1024} КБ", flush=True)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/pdf")
-            self.send_header("Content-Disposition",
-                             f"attachment; filename=\"subtitles.pdf\"; filename*=UTF-8''{quote(name)}")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            return self.wfile.write(body)
+            return self.send_download(body, "application/pdf", export.filename(data["title"]))
         if u.path == "/health":
             return self.send(200, {"ok": True, "version": VERSION, "paused_all": paused_all,
                                    "model": MODEL_NAME.split("/")[-1], "engine": ENGINE,
@@ -1021,6 +1037,22 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"ok": True})
             threading.Thread(target=on_shutdown, daemon=True).start()
             return
+        m = re.fullmatch(r"/jobs/([\w.-]+)/mp4", path)
+        if m:
+            try:
+                return self.send(200, exports().start(m.group(1)))
+            except KeyError:
+                return self.send(404, {"error": t("no_job"), "code": "no_job"})
+            except ValueError as e:
+                return self.send(409, {"error": t("pdf_empty") if str(e) == "empty" else t("mp4_no_url")})
+        m = re.fullmatch(r"/exports/([\w.-]+)/reveal", path)
+        if m:
+            f = exports().status().get(m.group(1), {}).get("file")
+            if not f or not Path(f).exists():
+                return self.send(404, {"error": t("mp4_missing")})
+            import video
+            video.reveal(f)
+            return self.send(200, {"ok": True})
         m = re.fullmatch(r"/jobs/([\w.-]+)/delete", path)
         if m:
             delete_job(m.group(1))
@@ -1072,6 +1104,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+_exports = None
+
+
+def exports():
+    """MP4 с субтитрами (video.py грузим при первом обращении)."""
+    global _exports
+    if _exports is None:
+        import video
+        _exports = video.Exports(ffmpeg=FFMPEG, ydl_opts=ydl_opts, transcript=transcript_for,
+                                 work_dir=CACHE)
+    return _exports
 
 
 def on_shutdown():

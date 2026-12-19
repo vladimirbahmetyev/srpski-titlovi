@@ -53,6 +53,10 @@ and click the player. The first lines appear in 10–30 seconds.
 - **PDF.** **PDF** next to a video on the app page downloads its subtitles as whole sentences
   with timestamps (each linked to that moment of the video), in Latin or Cyrillic script. **Open the app page ↗**
   in the popup opens the page.
+- **SRT and MP4.** **SRT** downloads the subtitle file; players such as VLC load it next to
+  the video. **MP4** downloads the video (up to 1080p, H.264) and adds two subtitle tracks,
+  Latinica and Ћирилица, without re-encoding; the file goes to Downloads, and
+  **Show MP4** opens its folder.
 - **Library.** Finished subtitles are cached and load instantly on rewatch; unfinished work
   resumes after a restart. Per video, **↻** re-recognizes from the current position and
   **✕** deletes. **⏸ Pause all** stops all recognition, e.g. while gaming.

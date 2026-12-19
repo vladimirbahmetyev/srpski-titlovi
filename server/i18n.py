@@ -40,6 +40,8 @@ STRINGS = {
     "live": {"ru": "Прямые трансляции не поддерживаются", "en": "Live streams are not supported"},
     "deleted": {"ru": "удалено", "en": "deleted"},
     "no_job": {"ru": "нет такой задачи", "en": "no such job"},
+    "mp4_no_url": {"ru": "у видео нет ссылки — скачать его нельзя", "en": "the video has no link to download"},
+    "mp4_missing": {"ru": "файла уже нет — его переместили или удалили", "en": "the file is gone: moved or deleted"},
     "pdf_empty": {"ru": "у этого видео пока нет реплик", "en": "this video has no lines yet"},
     "pdf_no_font": {"ru": "не найден шрифт для PDF (Arial или DejaVu Sans)",
                     "en": "no font for the PDF (Arial or DejaVu Sans)"},

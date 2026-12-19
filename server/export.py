@@ -142,6 +142,28 @@ def _at(url, start):
     return f"{url}&t={int(start or 0)}s"
 
 
-def filename(title):
+def filename(title, ext=".pdf"):
     keep = "".join(c if c.isalnum() or c in " -_.,()" else " " for c in (title or "subtitles"))
-    return (" ".join(keep.split())[:120] or "subtitles") + ".pdf"
+    return (" ".join(keep.split())[:120] or "subtitles") + ext
+
+
+def _srt_time(sec):
+    ms = int(round((sec or 0) * 1000))
+    h, ms = divmod(ms, 3_600_000)
+    m, ms = divmod(ms, 60_000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def make_srt(segs):
+    """Строки субтитров (как на экране, не склеенные в предложения) -> текст SRT."""
+    out, n = [], 0
+    for s in segs:
+        text = " ".join((s.get("text") or "").split())
+        if not text:
+            continue
+        start = s.get("start") or 0
+        end = max(s.get("end") or 0, start + 0.5)  # нулевая длительность плееры не показывают
+        n += 1
+        out.append(f"{n}\n{_srt_time(start)} --> {_srt_time(end)}\n{text}\n")
+    return "\n".join(out)
