@@ -133,6 +133,7 @@
   .copy code { flex: 1; padding: 8px 10px; border-radius: 8px; background: var(--bg);
     border: 1px solid var(--line); font: 13px/1.4 ui-monospace, Consolas, monospace;
     overflow-x: auto; white-space: nowrap; }
+  .fmt-note { color: var(--muted); font-size: 12px; margin: -8px 4px 18px; }
   .muted { color: var(--muted); font-size: 14px; }
   .note { border-left: 4px solid var(--amber); background: var(--amber-soft); border-radius: 8px;
     padding: 10px 14px; margin-top: 12px; font-size: 14px; }
@@ -186,6 +187,7 @@
       <ul id="doneJobs" class="jobs"></ul>
     </details>
   </section>
+  <p id="fmtNote" class="fmt-note" data-l="fmtNote" hidden></p>
 
   <h2 data-l="connectH"></h2>
   <details class="card guide" id="guide">
@@ -271,11 +273,9 @@ const L = {
     'Pick a video already on this computer: recognize it and make subtitles'],
   picking: ['Выберите файл в открывшемся окне…', 'Choose a file in the window that opened…'],
   localFile: ['файл на компьютере', 'file on this computer'],
-  pdfScript: ['Алфавит PDF и SRT', 'PDF and SRT script'],
+  pdfScript: ['Алфавит PDF', 'PDF script'],
   pdfTitle: ['Скачать субтитры в PDF: реплики с таймингами', 'Download subtitles as PDF: lines with timestamps'],
   pdfMaking: ['Собираю PDF…', 'Making the PDF…'],
-  srtTitle: ['Скачать субтитры файлом SRT: плееры подхватывают его рядом с видео',
-    'Download subtitles as an SRT file: players pick it up next to the video'],
   mp4Title: ['Скачать видео (до 1080p) с дорожками субтитров Latinica и Ћирилица (не впечатанными) в «Видео» › Srpski titlovi',
     'Download the video (up to 1080p) with Latinica and Ћирилица subtitle tracks (not burned in) to Videos › Srpski titlovi'],
   mp4Starting: ['Запускаю {fmt}…', 'Starting {fmt}…'],
@@ -285,8 +285,10 @@ const L = {
   mp4Show: ['📂 Показать {fmt}', '📂 Show {fmt}'],
   mp4ShowTitle: ['Показать файл в папке', 'Show the file in its folder'],
   mp4Error: ['{fmt}: {e}', '{fmt}: {e}'],
-  fmtMkv: ['Для Медиаплеера Windows, VLC, Android', 'For Windows Media Player, VLC, Android'],
-  fmtMp4: ['Для iPhone и Mac', 'For iPhone and Mac'],
+  fmtMkv: ['Для стандартного плеера Windows', 'For the default Windows player'],
+  fmtMp4: ['Для телефона и других плееров', 'For phones and other players'],
+  fmtNote: ['* MKV — для стандартного плеера Windows, MP4 — для телефона и других плееров',
+    '* MKV is for the default Windows player, MP4 for phones and other players'],
 };
 const tr = (k, vars = {}) => (L[k]?.[ru ? 0 : 1] ?? globalThis.I18N_STRINGS?.[k]?.[ru ? 0 : 1] ?? k)
   .replace(/\{(\w+)\}/g, (m, v) => (v in vars ? vars[v] : m));
@@ -388,6 +390,7 @@ function render(jobs) {
   const visible = jobs.filter((j) => !hiddenIds.has(j.id));
   const done = visible.filter((j) => j.status === 'done');
   $('empty').hidden = visible.length > 0;
+  $('fmtNote').hidden = !visible.length;  // сноска про форматы — только когда есть видео
   $('jobs').replaceChildren(...visible.filter((j) => j.status !== 'done').map(item));
   $('doneGroup').hidden = !done.length;
   $('doneCount').textContent = done.length ? `· ${done.length}` : '';
@@ -474,7 +477,6 @@ function item(j) {
   }
   if (j.status === 'done' || (j.progress || 0) > 0) {
     actions.append(btn('PDF', 'soft', () => act(j.id, tr('pdfMaking'), () => download(j, 'pdf')), tr('pdfTitle')));
-    actions.append(btn('SRT', 'soft', () => act(j.id, tr('pdfMaking').replace('PDF', 'SRT'), () => download(j, 'srt')), tr('srtTitle')));
     // две кнопки: MKV (Медиаплеер Windows видит встроенные субтитры только в нём) и MP4 (iPhone/Mac).
     // Готовый формат превращается в «Показать», второй можно скачать следом
     const ex = exportsState[j.id];

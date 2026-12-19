@@ -53,12 +53,11 @@ and click the player. The first lines appear in 10–30 seconds.
 - **PDF.** **PDF** next to a video on the app page downloads its subtitles as whole sentences
   with timestamps (each linked to that moment of the video), in Latin or Cyrillic script. **Open the app page ↗**
   in the popup opens the page.
-- **SRT and video.** **SRT** downloads the subtitle file; players such as VLC load it next to
-  the video. **MKV** / **MP4** downloads the video (up to 1080p, H.264) with two subtitle
-  tracks, Latinica and Ћирилица, not burned in and without re-encoding, to
-  Videos › Srpski titlovi (Movies on macOS); **Show** opens it there. Use **MKV** for Windows
-  Media Player (it shows embedded subtitles only in MKV), VLC and Android, **MP4** for iPhone
-  and Mac. An MP4 also gets `<name>.srt` and `<name>.sr-Cyrl.srt` next to it for Windows.
+- **Video with subtitles.** **MKV** / **MP4** downloads the video (up to 1080p, H.264) with
+  two subtitle tracks, Latinica and Ћирилица, not burned in and without re-encoding, to
+  Videos › Srpski titlovi (Movies on macOS); **Show** opens it there. **MKV** is for the
+  default Windows player (it shows embedded subtitles only in MKV), **MP4** for phones and
+  other players. An MP4 also gets `<name>.srt` and `<name>.sr-Cyrl.srt` next to it.
 - **Videos on this computer.** **＋ Video from this computer** on the app page opens a file
   picker; the file is recognized in place, without copying, and resumes after a restart.
   Its video goes next to the original as `<name> (titlovi).mkv` or `.mp4` (MKV when the
