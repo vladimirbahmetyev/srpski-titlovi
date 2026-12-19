@@ -27,7 +27,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import logs
 
@@ -284,6 +284,30 @@ def job_id_for(url):
 
 def transcript_path(jid):
     return CACHE / f"{jid}.json"
+
+
+def transcript_for(jid, script="latin"):
+    """Субтитры видео целиком, по времени: из памяти (идёт распознавание) или с диска."""
+    with jobs_lock:
+        job = jobs.get(jid)
+    if job is not None:
+        with job.lock:
+            data = {"id": jid, "title": job.title, "url": job.url, "duration": job.duration,
+                    "complete": job.status == "done", "progress": job.progress(),
+                    "segments": list(job.segments)}
+    else:
+        try:
+            d = json.loads(transcript_path(jid).read_text("utf-8"))
+        except (OSError, ValueError):
+            return None
+        cov = sum(b - a for a, b in d.get("covered", []))
+        done = d.get("complete", True)
+        data = {"id": jid, "title": d.get("title"), "url": d.get("url"), "duration": d.get("duration"),
+                "complete": done, "progress": 1.0 if done else cov / (d.get("duration") or 1),
+                "segments": d.get("segments", [])}
+    data["segments"] = [{"start": x["start"], "end": x["end"], "text": to_script(x["text"], script)}
+                        for x in sorted(data["segments"], key=lambda x: x["start"])]
+    return data
 
 
 def save_progress(job, complete=False):
@@ -919,6 +943,24 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/app/info":
             return self.send(200, {"version": VERSION, "ext_path": str(EXT_DIR), "data": str(DATA),
                                    "extension_seen": EXT_SEEN.exists(), "device": DEVICE_INFO})
+        m = re.fullmatch(r"/jobs/([\w.-]+)/pdf", u.path)
+        if m:
+            import export  # fpdf2 грузим только когда нужен PDF
+            data = transcript_for(m.group(1), q.get("script", ["latin"])[0])
+            if data is None:
+                return self.send(404, {"error": t("no_job"), "code": "no_job"})
+            if not data["segments"]:
+                return self.send(409, {"error": t("pdf_empty")})
+            body = export.make_pdf(data)
+            name = export.filename(data["title"])
+            print(f"[pdf] {m.group(1)}: {len(data['segments'])} реплик, {len(body) // 1024} КБ", flush=True)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/pdf")
+            self.send_header("Content-Disposition",
+                             f"attachment; filename=\"subtitles.pdf\"; filename*=UTF-8''{quote(name)}")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
         if u.path == "/health":
             return self.send(200, {"ok": True, "version": VERSION, "paused_all": paused_all,
                                    "model": MODEL_NAME.split("/")[-1], "engine": ENGINE,

@@ -284,6 +284,12 @@ $('doneGroup').querySelector('summary').addEventListener('click', () => {
   chrome.storage.local.set({ doneOpen: !$('doneGroup').open });  // откроется/закроется после клика
 });
 
+// полная страница программы: все видео, PDF с репликами, инструкция подключения
+$('openPage').addEventListener('click', () => {
+  chrome.tabs.create({ url: 'http://127.0.0.1:8765/' });
+  window.close();
+});
+
 let pausedAll = false;
 $('pauseAll').addEventListener('click', async () => {
   await ask({ type: 'pauseAll', paused: !pausedAll });

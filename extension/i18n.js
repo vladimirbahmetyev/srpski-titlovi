@@ -21,6 +21,7 @@
     alphabet: ['Алфавит', 'Alphabet'],
     asWhisper: ['Как распознал Whisper', 'As recognized by Whisper'],
     textSize: ['Размер текста', 'Text size'],
+    openPage: ['Открыть страницу программы ↗', 'Open the app page ↗'],
     subsOnTab: ['На этой вкладке включены субтитры', 'Subtitles are on for this tab'],
     reloadPage: ['Обновите страницу ({key}) — расширение было загружено или перезагружено после её открытия.',
       'Reload the page ({key}): the extension was loaded or reloaded after it was opened.'],

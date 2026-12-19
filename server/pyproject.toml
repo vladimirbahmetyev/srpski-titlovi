@@ -1,6 +1,6 @@
 [project]
 name = "srpski-titlovi-server"
-version = "0.4.16"
+version = "0.4.17"
 description = "Локальный сервер субтитров: yt-dlp + Whisper"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -13,6 +13,7 @@ dependencies = [
     # Mac на Apple Silicon — MLX (GPU чипа M), остальные — faster-whisper (CTranslate2)
     "mlx-whisper>=0.4; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "faster-whisper==1.2.1; sys_platform != 'darwin' or platform_machine != 'arm64'",
+    "fpdf2>=2.8",
 ]
 
 [project.optional-dependencies]

@@ -248,3 +248,17 @@ test('английский Chrome — интерфейс на английско
   assert.equal(p.$('jobsEmpty').textContent, 'No videos yet');
   assert.match(p.item('paused1').textContent, /Paused · tab closed/);
 });
+
+test('кнопка «Открыть страницу программы» открывает страницу сервера в новой вкладке', async (t) => {
+  const p = popup();
+  t.after(p.dispose);
+  const opened = [];
+  p.chrome.tabs.create = async (o) => { opened.push(o.url); };
+  let closed = false;
+  p.window.close = () => { closed = true; };
+  assert.equal(p.$('openPage').dataset.i18n, 'openPage');
+  assert.match(p.window.T('openPage'), /страницу программы|app page/);
+  p.$('openPage').click();
+  assert.deepEqual(opened, ['http://127.0.0.1:8765/']);
+  assert.ok(closed);
+});

@@ -18,7 +18,7 @@ mkdir -p "$RES/app/server" "$APP/Contents/MacOS"
 # --- исходники
 cp -R extension "$RES/app/extension"
 cp guide.html "$RES/app/"
-for f in server.py engines.py tray.py updater.py i18n.py logs.py pyproject.toml uv.lock .python-version; do
+for f in server.py engines.py tray.py updater.py i18n.py logs.py export.py pyproject.toml uv.lock .python-version; do
   cp "server/$f" "$RES/app/server/"
 done
 

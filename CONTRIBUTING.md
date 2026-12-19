@@ -5,7 +5,7 @@ Setup and project layout: [README → Development](README.md#development).
 ## Test
 
 ```bash
-cd server && uv run --with pytest pytest tests       # server: API, queue, persistence
+cd server && uv run --with pytest --with pypdf pytest tests   # server: API, queue, persistence, PDF
 npm install && npm test                              # extension: popup, content, background (jsdom)
 npx playwright install chromium && npm run test:e2e  # real Chromium with the extension
 ```

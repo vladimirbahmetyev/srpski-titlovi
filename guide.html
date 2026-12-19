@@ -94,6 +94,11 @@
   .empty { color: var(--muted); text-align: center; padding: 18px 0 8px; }
   .empty b { display: block; color: var(--text); font-size: 16px; margin-bottom: 4px; }
 
+  .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .section-head h2 { margin-right: auto; }
+  .script { color: var(--muted); font-size: 13px; display: flex; gap: 8px; align-items: center; margin: 0 4px 10px; }
+  select { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); }
   details > summary { cursor: pointer; list-style: none; user-select: none; }
   details > summary::-webkit-details-marker { display: none; }
   details > summary::before { content: '▸'; display: inline-block; width: 16px; color: var(--muted);
@@ -103,6 +108,9 @@
   .done-group > summary { color: var(--muted); font-weight: 600; font-size: 14px; padding: 4px 0; }
   .done-group > summary:hover { color: var(--text); }
   .done-group .jobs { margin-top: 6px; }
+  /* активных нет — «Готовые» сразу сверху, без пустой полосы */
+  #jobs:empty { display: none; }
+  #jobs:empty ~ .done-group { margin-top: 0; border-top: 0; padding-top: 0; }
 
   /* подключение */
   .guide > summary { font-weight: 600; font-size: 16px; }
@@ -148,7 +156,15 @@
     <button id="pauseAll" class="warn" hidden></button>
   </section>
 
-  <h2 data-l="videos"></h2>
+  <div class="section-head">
+    <h2 data-l="videos"></h2>
+    <label class="script"><span data-l="pdfScript"></span>
+      <select id="script">
+        <option value="latin">Latinica</option>
+        <option value="cyrillic">Ћирилица</option>
+      </select>
+    </label>
+  </div>
   <section class="card">
     <ul id="jobs" class="jobs"></ul>
     <div id="empty" class="empty" hidden><b data-l="emptyTitle"></b><span id="emptyHint"></span></div>
@@ -226,6 +242,9 @@ const L = {
   footer: ['Алфавит и размер субтитров — в окне расширения. Данные и журнал (server.log): ',
     'Subtitle alphabet and size are in the extension window. Data and log (server.log): '],
   failed: ['не получилось', 'failed'],
+  pdfScript: ['Алфавит PDF', 'PDF script'],
+  pdfTitle: ['Скачать субтитры в PDF: реплики с таймингами', 'Download subtitles as PDF: lines with timestamps'],
+  pdfMaking: ['Собираю PDF…', 'Making the PDF…'],
 };
 const tr = (k, vars = {}) => (L[k]?.[ru ? 0 : 1] ?? (globalThis.T ? T(k, vars) : k))
   .replace(/\{(\w+)\}/g, (m, v) => (v in vars ? vars[v] : m));
@@ -389,6 +408,9 @@ function item(j) {
     actions.append(btn(tr('resume'), 'soft', () =>
       act(j.id, tr('resuming'), () => api('/jobs', { url: j.url, start: 0, background: true }))));
   }
+  if (j.status === 'done' || (j.progress || 0) > 0) {
+    actions.append(btn('PDF', 'soft', () => act(j.id, tr('pdfMaking'), () => downloadPdf(j)), tr('pdfTitle')));
+  }
   if (j.status !== 'downloading') {
     const c = confirm === `redo:${j.id}`;
     actions.append(btn(c ? tr('confirmRedo') : '↻', c ? 'confirm-blue' : 'ghost icon', () => {
@@ -417,6 +439,22 @@ function item(j) {
   li.append(a, actions, meta, bar);
   return li;
 }
+
+// PDF через fetch, а не ссылкой: ошибку («пока нет реплик») показываем у видео, а не JSON-страницей
+async function downloadPdf(j) {
+  const res = await fetch(`/jobs/${encodeURIComponent(j.id)}/pdf?script=${$('script').value}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+  const cd = res.headers.get('Content-Disposition') || '';
+  const m = cd.match(/filename\*=UTF-8''([^;]+)/);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = m ? decodeURIComponent(m[1]) : 'subtitles.pdf';
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+$('script').value = localStorage.getItem('pdfScript') || 'latin';
+$('script').addEventListener('change', () => localStorage.setItem('pdfScript', $('script').value));
 
 $('pauseAll').addEventListener('click', async () => {
   try { await api('/pause_all', { paused: !pausedAll }); } catch {}
