@@ -20,8 +20,8 @@ from where you are watching. Recognition runs locally: no cloud, no account, no 
 
 | Platform | Installer | Version | Acceleration |
 |---|---|---|---|
-| Windows 10/11, x64 | [SrpskiTitlovi-Setup.exe](https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi-Setup.exe) | <!--win-->0.4.12 · 2026-12-18<!--/win--> | NVIDIA CUDA, CPU fallback |
-| macOS 13+, Apple Silicon | [SrpskiTitlovi.dmg](https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi.dmg) | <!--mac-->0.4.14 · 2026-12-18<!--/mac--> | Apple GPU (MLX) |
+| Windows 10/11, x64 | [SrpskiTitlovi-Setup.exe](https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi-Setup.exe) | <!--win-->0.4.15 · 2026-12-19<!--/win--> | NVIDIA CUDA, CPU fallback |
+| macOS 13+, Apple Silicon | [SrpskiTitlovi.dmg](https://github.com/vladimirbahmetyev/srpski-titlovi/raw/main/releases/SrpskiTitlovi.dmg) | <!--mac-->0.4.15 · 2026-12-19<!--/mac--> | Apple GPU (MLX) |
 
 Requires Google Chrome. The first launch downloads 1–3 GB (Python runtime, libraries,
 speech model); after that only the audio of the videos you watch is fetched.
