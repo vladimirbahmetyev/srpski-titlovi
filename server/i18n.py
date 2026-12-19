@@ -60,7 +60,8 @@ STRINGS = {
     # трей: меню
     "version": {"ru": "Версия {v}", "en": "Version {v}"},
     "pause_recognition": {"ru": "Пауза распознавания", "en": "Pause recognition"},
-    "how_to_connect": {"ru": "Как подключить расширение к Chrome", "en": "How to connect the extension to Chrome"},
+    "open_page": {"ru": "Открыть Srpski titlovi", "en": "Open Srpski titlovi"},
+    "open_on_start": {"ru": "Открывать страницу при запуске", "en": "Open the page at startup"},
     "open_ext_folder": {"ru": "Открыть папку расширения", "en": "Open the extension folder"},
     "open_subs_folder": {"ru": "Открыть папку с субтитрами", "en": "Open the subtitles folder"},
     "autostart": {"ru": "Запускать при входе в систему", "en": "Start at login"},

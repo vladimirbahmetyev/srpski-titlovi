@@ -11,6 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent                      # рядом лежат extension/ и guide.html
 APP_NAME = "SrpskiTitlovi"
+PAGE_URL = f"http://127.0.0.1:{os.environ.get('SUBS_PORT', '8765')}/"  # страница программы
 CHILD_ENV = "SRPSKI_CHILD"              # задан — мы рабочий процесс под присмотром сторожа
 EXIT_ALREADY_RUNNING = 3                # порт занят: уже запущены, перезапускать не нужно
 
@@ -28,6 +29,11 @@ def supervise():
     from i18n import t
     MAX_CRASHES, CRASH_WINDOW = 5, 600
     data = logs.data_dir()
+    if already_running():
+        # второй запуск (ярлык, «Пуск»): программа уже работает — просто показать её страницу
+        logs.append(data, "[tray] уже запущены — открываю страницу программы")
+        webbrowser.open(PAGE_URL)
+        return EXIT_ALREADY_RUNNING
     crashes = []
     args = [a for a in sys.argv[1:] if a != "--after-crash"]
     while True:
@@ -52,6 +58,15 @@ def supervise():
         time.sleep(2)
         # обновлением после перезапуска считать не нужно; флаг — для уведомления «перезапущено»
         args = [a for a in sys.argv[1:] if a not in ("--after-crash", "--just-updated")] + ["--after-crash"]
+
+
+def already_running():
+    import urllib.request
+    try:
+        with urllib.request.urlopen(PAGE_URL + "health", timeout=2) as r:
+            return r.status == 200
+    except Exception:
+        return False
 
 
 if __name__ == "__main__" and not os.environ.get(CHILD_ENV) and "--no-supervisor" not in sys.argv:
@@ -238,7 +253,8 @@ def ensure_dev_shortcut():
 
 
 def open_guide(*_):
-    webbrowser.open((PUBLIC / "guide.html").as_uri())
+    """Страница программы: видео, распознавание, подключение расширения."""
+    webbrowser.open(PAGE_URL)
 
 
 def status_text():
@@ -266,11 +282,12 @@ def main():
         PUBLIC = public_root()
     except Exception as e:
         print(f"[tray] не удалось скопировать расширение: {e}", flush=True)
+    server.EXT_DIR = PUBLIC / "extension"
     try:
         httpd = server.start(preload=True, after_crash="--after-crash" in sys.argv)
     except OSError:
         # порт занят — значит, уже запущены (второй клик по ярлыку)
-        print("[tray] уже запущены (порт занят) — открываю инструкцию", flush=True)
+        print("[tray] уже запущены (порт занят) — открываю страницу программы", flush=True)
         open_guide()
         sys.exit(EXIT_ALREADY_RUNNING)
 
@@ -286,6 +303,13 @@ def main():
 
     def toggle_autostart(icon, item):
         set_autostart(not autostart_enabled())
+
+    def open_on_start():
+        return bool(upd.settings.get("open_on_start", True))
+
+    def toggle_open_on_start(icon, item):
+        upd.settings["open_on_start"] = not open_on_start()
+        upd._save_settings()
 
     def quit_app(icon, item):
         ui(icon.stop)
@@ -322,12 +346,14 @@ def main():
         pystray.MenuItem(t("pause_recognition"), lambda *_: server.set_paused_all(not server.paused_all),
                          checked=lambda item: server.paused_all),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem(t("how_to_connect"), open_guide, default=True),
+        pystray.MenuItem(t("open_page"), open_guide, default=True),
         pystray.MenuItem(t("open_ext_folder"), lambda *_: open_path(PUBLIC / "extension")),
         pystray.MenuItem(t("open_subs_folder"), lambda *_: open_path(server.CACHE)),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(t("autostart"), toggle_autostart,
                          checked=lambda item: autostart_enabled()),
+        pystray.MenuItem(t("open_on_start"), toggle_open_on_start,
+                         checked=lambda item: open_on_start()),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(lambda item: upd.menu_text(), lambda *_: upd.menu_action()),
         pystray.MenuItem(t("auto_update"), lambda *_: upd.set_auto(not upd.auto),
@@ -386,6 +412,9 @@ def main():
             notify(t("updated_to", v=server.VERSION))
         elif "--after-crash" in sys.argv:  # флаг передаёт сторож
             notify(t("restarted_after_crash"))
+        else:
+            if open_on_start():  # обычный запуск (ярлык, вход в систему) — показать страницу
+                open_guide()
         print(f"[tray] запущен, версия {server.VERSION}", flush=True)
         if sys.platform == "win32" and not upd.installed():
             threading.Thread(target=ensure_dev_shortcut, daemon=True).start()

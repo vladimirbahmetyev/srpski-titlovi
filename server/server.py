@@ -859,7 +859,47 @@ def _worker_loop():
 # ---------------------------------------------------------------- HTTP
 
 
+ROOT = Path(__file__).resolve().parent.parent   # рядом лежат guide.html и extension/
+EXT_DIR = ROOT / "extension"   # трей заменяет на копию, которую видит пользователь (Mac)
+EXT_SEEN = DATA / ".extension-seen"  # расширение хоть раз обращалось к серверу
+# страница программы (guide.html) и то, что она подключает из extension/
+STATIC = {"/": "guide.html", "/guide.html": "guide.html",
+          "/extension/i18n.js": "extension/i18n.js",
+          "/extension/icons/icon32.png": "extension/icons/icon32.png",
+          "/extension/icons/icon128.png": "extension/icons/icon128.png"}
+MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+        ".png": "image/png"}
+
+
+class _Server(ThreadingHTTPServer):
+    # На Windows SO_REUSEADDR (по умолчанию у HTTPServer) разрешает второму процессу занять
+    # тот же порт: второй экземпляр программы запускался «успешно» — с ещё одной моделью
+    # в видеопамяти и вторым значком. Там нужен эксклюзивный порт.
+    allow_reuse_address = sys.platform != "win32"
+    # очередь подключений (по умолчанию 5): popup, страница и вкладки опрашивают сервер разом
+    request_queue_size = 64
+    daemon_threads = True
+
+    def server_bind(self):
+        if sys.platform == "win32":
+            import socket
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 class Handler(BaseHTTPRequestHandler):
+    def send_file(self, rel):
+        try:
+            body = (ROOT / rel).read_bytes()
+        except OSError:
+            return self.send(404, {"error": "not found"})
+        self.send_response(200)
+        self.send_header("Content-Type", MIME.get(Path(rel).suffix, "application/octet-stream"))
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def send(self, code, obj):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
@@ -874,6 +914,11 @@ class Handler(BaseHTTPRequestHandler):
     def _get(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
+        if u.path in STATIC:
+            return self.send_file(STATIC[u.path])
+        if u.path == "/app/info":
+            return self.send(200, {"version": VERSION, "ext_path": str(EXT_DIR), "data": str(DATA),
+                                   "extension_seen": EXT_SEEN.exists(), "device": DEVICE_INFO})
         if u.path == "/health":
             return self.send(200, {"ok": True, "version": VERSION, "paused_all": paused_all,
                                    "model": MODEL_NAME.split("/")[-1], "engine": ENGINE,
@@ -903,6 +948,16 @@ class Handler(BaseHTTPRequestHandler):
         self._safe(self._post)
 
     def _safe(self, fn):
+        # Только наш адрес: чужой сайт с DNS-записью на 127.0.0.1 (DNS rebinding) приходит
+        # со своим именем в Host — ему ни страницы, ни списка видео
+        host = (self.headers.get("Host") or "").lower()
+        if host not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
+            return self.send(403, {"error": "forbidden host"})
+        if (self.headers.get("Origin") or "").startswith("chrome-extension://") and not EXT_SEEN.exists():
+            try:
+                EXT_SEEN.touch()
+            except OSError:
+                pass
         try:
             fn()
         except (ConnectionError, TimeoutError):
@@ -984,7 +1039,9 @@ def on_shutdown():
 
 def start(preload=True, after_crash=False):
     """Запустить сервер в фоновых потоках. Возвращает объект сервера (для shutdown).
-    after_crash — сторож перезапустил нас после вылета."""
+    after_crash — сторож перезапустил нас после вылета.
+    Порт занят (уже запущены) — OSError, до загрузки модели и очереди."""
+    httpd = _Server((HOST, PORT), Handler)
     note_crash(after_crash)
     resume_unfinished()
     threading.Thread(target=worker, name="worker", daemon=True).start()
@@ -995,7 +1052,6 @@ def start(preload=True, after_crash=False):
             except Exception as e:
                 logs.error("загрузка модели", e)
         threading.Thread(target=_preload, daemon=True).start()
-    httpd = ThreadingHTTPServer((HOST, PORT), Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     print(f"Сервер субтитров: http://{HOST}:{PORT}  ({MODEL_NAME}, {DEVICE_INFO}, язык {LANGUAGE})",
           flush=True)

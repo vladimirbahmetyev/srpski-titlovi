@@ -3,152 +3,467 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Srpski titlovi — connect to Chrome / подключение к Chrome</title>
+<title>Srpski titlovi</title>
+<link rel="icon" href="extension/icons/icon32.png">
 <style>
-  :root { --blue: #1a5fb4; --red: #d62839; --bg: #f6f7f9; --card: #fff; --text: #1f2328; --muted: #5f6368; }
+  :root {
+    --blue: #1a5fb4; --blue-2: #3584e4; --blue-soft: #e8f0fe;
+    --green: #1e8e3e; --green-soft: #e6f4ea; --amber: #b06000; --amber-soft: #fef7e0;
+    --red: #c5221f; --red-soft: #fce8e6;
+    --bg: #f4f6f9; --card: #fff; --line: #e3e6eb; --text: #1f2328; --muted: #5f6368;
+    --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
+  }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #16181c; --card: #1f2227; --text: #e8eaed; --muted: #9aa0a6; }
+    :root {
+      --blue-soft: #1d2b45; --green-soft: #17301f; --amber-soft: #3a2c10; --red-soft: #3d1c1b;
+      --green: #6ccf8a; --amber: #f2b553; --red: #f28b82; --blue-2: #78aeff;
+      --bg: #121417; --card: #1c1f24; --line: #2c3036; --text: #e8eaed; --muted: #9aa0a6;
+      --shadow: 0 1px 2px rgba(0,0,0,.4);
+    }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
-    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 60px; }
-  header { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
-  header img { width: 56px; height: 56px; }
-  h1 { margin: 0; font-size: 28px; }
-  .lead { color: var(--muted); margin: 0 0 28px; }
-  ol { list-style: none; padding: 0; margin: 0; counter-reset: step; }
-  li { counter-increment: step; background: var(--card); border-radius: 12px;
-    padding: 18px 20px 18px 64px; margin-bottom: 12px; position: relative;
-    box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-  li::before { content: counter(step); position: absolute; left: 18px; top: 18px;
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
+  a { color: var(--blue-2); }
+
+  /* шапка */
+  header { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+  header img { width: 52px; height: 52px; border-radius: 12px; }
+  header h1 { margin: 0; font-size: 26px; letter-spacing: -.01em; }
+  header p { margin: 2px 0 0; color: var(--muted); }
+  .chip { margin-left: auto; padding: 4px 10px; border-radius: 999px; background: var(--card);
+    border: 1px solid var(--line); color: var(--muted); font-size: 13px; white-space: nowrap; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: var(--shadow); padding: 18px 20px; margin-bottom: 16px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+    margin: 28px 4px 10px; font-weight: 600; }
+
+  /* сервер */
+  .server { display: flex; align-items: center; gap: 14px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); flex: none; }
+  .server.ok .dot { background: #2ec27e; box-shadow: 0 0 0 4px rgba(46,194,126,.18); }
+  .server.paused .dot { background: #f6a609; box-shadow: 0 0 0 4px rgba(246,166,9,.18); }
+  .server.bad .dot { background: #e01b24; box-shadow: 0 0 0 4px rgba(224,27,36,.18); }
+  .server .what { flex: 1; min-width: 0; }
+  .server b { display: block; font-size: 16px; }
+  .server small { color: var(--muted); }
+
+  button { border: 0; border-radius: 8px; padding: 8px 14px; font: inherit; font-size: 14px;
+    cursor: pointer; background: var(--blue); color: #fff; white-space: nowrap; }
+  button:hover { filter: brightness(1.08); }
+  button:disabled { opacity: .5; cursor: default; filter: none; }
+  button.ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  button.ghost:hover { color: var(--text); background: var(--bg); }
+  button.soft { background: var(--blue-soft); color: var(--blue-2); }
+  button.warn { background: var(--amber-soft); color: var(--amber); }
+  button.danger { background: var(--red-soft); color: var(--red); }
+  button.confirm { background: var(--red); color: #fff; }
+  button.confirm-blue { background: var(--blue); color: #fff; }
+  button.done { background: var(--green); }
+
+  /* видео */
+  .jobs { list-style: none; margin: 0; padding: 0; }
+  .job { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; align-items: center;
+    padding: 14px 0; border-top: 1px solid var(--line); }
+  .job:first-child { border-top: 0; padding-top: 2px; }
+  .job.busy { opacity: .6; }
+  .job-title { font-weight: 600; color: var(--text); text-decoration: none; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .job-title:hover { color: var(--blue-2); text-decoration: underline; }
+  .job-actions { display: flex; gap: 6px; grid-row: span 2; align-self: center; }
+  .job-actions button { padding: 6px 12px; font-size: 13px; }
+  .job-actions .icon { padding: 6px 10px; }
+  .job-meta { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); min-width: 0; }
+  .state { font-weight: 500; }
+  .state.active { color: var(--blue-2); }
+  .state.done { color: var(--green); }
+  .state.stopped { color: var(--amber); }
+  .state.error { color: var(--red); }
+  .bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .bar > i { display: block; height: 100%; border-radius: 3px;
+    background: linear-gradient(90deg, var(--blue), var(--blue-2)); transition: width .5s; }
+  .job.stopped .bar > i, .job.paused .bar > i { background: #f6a609; }
+  .job.error .bar > i { background: #e01b24; }
+  .job.done .bar { display: none; }
+  .spinner { display: inline-block; width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px;
+    border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+    animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .empty { color: var(--muted); text-align: center; padding: 18px 0 8px; }
+  .empty b { display: block; color: var(--text); font-size: 16px; margin-bottom: 4px; }
+
+  details > summary { cursor: pointer; list-style: none; user-select: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before { content: '▸'; display: inline-block; width: 16px; color: var(--muted);
+    transition: transform .15s; }
+  details[open] > summary::before { transform: rotate(90deg); }
+  .done-group { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .done-group > summary { color: var(--muted); font-weight: 600; font-size: 14px; padding: 4px 0; }
+  .done-group > summary:hover { color: var(--text); }
+  .done-group .jobs { margin-top: 6px; }
+
+  /* подключение */
+  .guide > summary { font-weight: 600; font-size: 16px; }
+  .guide .connected { color: var(--green); font-weight: 500; font-size: 14px; margin-left: 6px; }
+  ol { list-style: none; padding: 0; margin: 14px 0 0; counter-reset: step; }
+  ol li { counter-increment: step; padding: 10px 0 10px 46px; position: relative; }
+  ol li::before { content: counter(step); position: absolute; left: 0; top: 10px;
     width: 30px; height: 30px; border-radius: 50%; background: var(--blue); color: #fff;
     display: grid; place-items: center; font-weight: 600; }
-  li b { display: block; margin-bottom: 4px; }
+  ol li b { display: block; margin-bottom: 2px; }
   .copy { display: flex; gap: 8px; margin-top: 8px; }
   .copy code { flex: 1; padding: 8px 10px; border-radius: 8px; background: var(--bg);
-    font: 14px/1.4 ui-monospace, Consolas, monospace; overflow-x: auto; white-space: nowrap; }
-  button { border: 0; border-radius: 8px; padding: 8px 14px; background: var(--blue);
-    color: #fff; font: inherit; font-size: 14px; cursor: pointer; }
-  button.done { background: #137333; }
+    border: 1px solid var(--line); font: 13px/1.4 ui-monospace, Consolas, monospace;
+    overflow-x: auto; white-space: nowrap; }
   .muted { color: var(--muted); font-size: 14px; }
-  .note { border-left: 4px solid var(--red); background: var(--card); border-radius: 8px;
-    padding: 12px 16px; margin-top: 24px; }
-  kbd { padding: 1px 6px; border-radius: 4px; border: 1px solid var(--muted); font-size: 13px; }
+  .note { border-left: 4px solid var(--amber); background: var(--amber-soft); border-radius: 8px;
+    padding: 10px 14px; margin-top: 12px; font-size: 14px; }
+  kbd { padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg);
+    font: 12px ui-monospace, Consolas, monospace; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 24px; padding: 0 4px; }
+  footer code { font: 12px ui-monospace, Consolas, monospace; }
+  @media (max-width: 600px) {
+    .job { grid-template-columns: 1fr; }
+    .job-actions { grid-row: auto; }
+    .chip { display: none; }
+  }
 </style>
 </head>
 <body>
-<main lang="en">
+<main>
   <header>
     <img src="extension/icons/icon128.png" alt="">
-    <h1>Srpski titlovi</h1>
+    <div>
+      <h1>Srpski titlovi</h1>
+      <p data-l="tagline"></p>
+    </div>
+    <span id="version" class="chip" hidden></span>
   </header>
-  <p class="lead">The server is already running (its icon is in the tray next to the clock / in the menu bar).
-    All that is left is to connect the extension to Google Chrome once. It takes 2 minutes.</p>
 
-  <ol>
-    <li>
-      <b>Open the Chrome extensions page</b>
-      Copy this address and paste it into the Chrome address bar.
-      <div class="copy"><code>chrome://extensions</code><button data-copy="chrome://extensions">Copy</button></div>
-    </li>
-    <li>
-      <b>Turn on "Developer mode"</b>
-      The switch in the top right corner of the page.
-    </li>
-    <li>
-      <b>Click "Load unpacked"</b>
-      and choose this folder (you can paste the path into the folder picker):
-      <div class="copy"><code class="ext-path">…</code><button class="copy-path">Copy</button></div>
-    </li>
-    <li>
-      <b>Pin the icon</b>
-      Click the puzzle icon 🧩 to the right of the address bar, then the pin next to "Srpski titlovi".
-    </li>
-    <li>
-      <b>Use it</b>
-      Open a video (for example, on YouTube), click the extension icon → "Pick player"
-      and click the video. Or just press <kbd class="mod-key">Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> on the page.
-      <p class="muted">The first subtitles appear in 10–30 seconds, then without delay.
-        Finished subtitles are kept: they show up instantly when you watch the video again.</p>
-    </li>
-  </ol>
+  <section class="card server" id="server">
+    <span class="dot"></span>
+    <div class="what"><b id="serverTitle" data-l="checking"></b><small id="serverSub"></small></div>
+    <button id="pauseAll" class="warn" hidden></button>
+  </section>
 
-  <div class="note">
-    Tabs opened before installation need a reload (<kbd class="reload-key">F5</kbd>) for the extension to work there.
-    If Chrome warns about developer mode extensions on startup, that is expected: keep the extension.
-  </div>
+  <h2 data-l="videos"></h2>
+  <section class="card">
+    <ul id="jobs" class="jobs"></ul>
+    <div id="empty" class="empty" hidden><b data-l="emptyTitle"></b><span id="emptyHint"></span></div>
+    <details id="doneGroup" class="done-group" hidden>
+      <summary><span data-l="doneGroup"></span> <span id="doneCount"></span></summary>
+      <ul id="doneJobs" class="jobs"></ul>
+    </details>
+  </section>
+
+  <h2 data-l="connectH"></h2>
+  <details class="card guide" id="guide">
+    <summary><span data-l="connectTitle"></span><span id="connected" class="connected" hidden></span></summary>
+    <ol>
+      <li><b data-l="s1"></b><span data-l="s1t"></span>
+        <div class="copy"><code>chrome://extensions</code><button class="soft" data-copy="chrome://extensions"></button></div></li>
+      <li><b data-l="s2"></b><span data-l="s2t"></span></li>
+      <li><b data-l="s3"></b><span data-l="s3t"></span>
+        <div class="copy"><code id="extPath">…</code><button class="soft" id="copyPath"></button></div></li>
+      <li><b data-l="s4"></b><span data-l="s4t"></span></li>
+      <li><b data-l="s5"></b><span id="s5t"></span>
+        <p class="muted" data-l="s5n"></p></li>
+    </ol>
+    <div class="note" id="reloadNote"></div>
+  </details>
+
+  <footer id="footer"></footer>
 </main>
-<main lang="ru" hidden>
-  <header>
-    <img src="extension/icons/icon128.png" alt="">
-    <h1>Srpski titlovi</h1>
-  </header>
-  <p class="lead">Сервер уже работает (значок в трее рядом с часами / в строке меню).
-    Осталось один раз подключить расширение к Google Chrome — это 2 минуты.</p>
 
-  <ol>
-    <li>
-      <b>Откройте страницу расширений Chrome</b>
-      Скопируйте адрес и вставьте его в адресную строку Chrome.
-      <div class="copy"><code>chrome://extensions</code><button data-copy="chrome://extensions">Скопировать</button></div>
-    </li>
-    <li>
-      <b>Включите «Режим разработчика»</b>
-      Переключатель в правом верхнем углу страницы.
-    </li>
-    <li>
-      <b>Нажмите «Загрузить распакованное расширение»</b>
-      и выберите эту папку (можно вставить путь в окно выбора папки):
-      <div class="copy"><code class="ext-path">…</code><button class="copy-path">Скопировать</button></div>
-    </li>
-    <li>
-      <b>Закрепите значок</b>
-      Нажмите на значок пазла 🧩 справа от адресной строки и на булавку рядом с «Srpski titlovi».
-    </li>
-    <li>
-      <b>Пользуйтесь</b>
-      Откройте видео (например, на YouTube), нажмите на значок расширения → «Выбрать плеер»
-      и кликните по видео. Или просто нажмите <kbd class="mod-key">Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> на странице.
-      <p class="muted">Первые субтитры появятся через 10–30 секунд, дальше — без задержки.
-        Готовые субтитры сохраняются: при повторном просмотре они появятся сразу.</p>
-    </li>
-  </ol>
-
-  <div class="note">
-    Открытые до установки вкладки нужно обновить (<kbd class="reload-key">F5</kbd>), чтобы расширение на них заработало.
-    Если Chrome при запуске предупредит о расширениях в режиме разработчика — это нормально, нажмите «Сохранить».
-  </div>
-</main>
+<script src="extension/i18n.js"></script>
 <script>
-  // язык страницы — по языку браузера: русский или английский
-  const lang = /^ru\b/i.test(navigator.language) ? 'ru' : 'en';
-  for (const m of document.querySelectorAll('main')) m.hidden = m.lang !== lang;
-  document.documentElement.lang = lang;
-  const COPY = { ru: ['Скопировать', 'Скопировано ✓'], en: ['Copy', 'Copied ✓'] }[lang];
-  document.title = lang === 'ru' ? 'Srpski titlovi — подключение к Chrome' : 'Srpski titlovi — connect to Chrome';
+// Страница программы. Через сервер (http://127.0.0.1:8765/) — живой список видео с теми же
+// действиями, что в окне расширения, и инструкция подключения. Открыта файлом (ярлык
+// установщика) — переходит на сервер, если он запущен, иначе показывает только инструкцию.
+const LANG = globalThis.UI_LANG || (/^ru\b/i.test(navigator.language) ? 'ru' : 'en');
+const ru = LANG === 'ru';
+const K = globalThis.KEYS || { mod: 'Alt', reload: 'F5' };
+const L = {
+  tagline: ['Сербские субтитры для любого видео — распознаются на этом компьютере',
+    'Serbian subtitles for any video, recognized on this computer'],
+  checking: ['Проверяю сервер…', 'Checking the server…'],
+  serverOk: ['Сервер работает', 'Server is running'],
+  serverPaused: ['Распознавание на паузе', 'Recognition is paused'],
+  serverDown: ['Сервер не запущен', 'The server is not running'],
+  serverDownSub: ['Запустите Srpski titlovi из меню «Пуск» (на Mac — из «Программ»). Страница обновится сама.',
+    'Start Srpski titlovi from the Start menu (on a Mac, from Applications). This page updates by itself.'],
+  modelLoading: ['модель загружается…', 'loading the model…'],
+  pauseAll: ['⏸ Пауза всего', '⏸ Pause all'],
+  resumeAll: ['▶ Продолжить всё', '▶ Resume all'],
+  videos: ['Видео', 'Videos'],
+  doneGroup: ['Готовые', 'Done'],
+  emptyTitle: ['Пока ни одного видео', 'No videos yet'],
+  emptyHint: ['Откройте видео, нажмите значок расширения → «Выбрать плеер» и кликните по видео. Или {key}+Shift+S на странице.',
+    'Open a video, click the extension icon → Pick player and click the video. Or press {key}+Shift+S on the page.'],
+  openVideo: ['Открыть видео', 'Open the video'],
+  connectH: ['Расширение Chrome', 'Chrome extension'],
+  connectTitle: ['Как подключить расширение к Chrome', 'How to connect the extension to Chrome'],
+  connected: ['· подключено ✓', '· connected ✓'],
+  copy: ['Скопировать', 'Copy'], copied: ['Скопировано ✓', 'Copied ✓'],
+  s1: ['Откройте страницу расширений Chrome', 'Open the Chrome extensions page'],
+  s1t: ['Скопируйте адрес и вставьте его в адресную строку Chrome.', 'Copy this address and paste it into the Chrome address bar.'],
+  s2: ['Включите «Режим разработчика»', 'Turn on Developer mode'],
+  s2t: ['Переключатель в правом верхнем углу страницы.', 'The switch in the top right corner of the page.'],
+  s3: ['Нажмите «Загрузить распакованное расширение»', 'Click Load unpacked'],
+  s3t: ['и выберите эту папку (путь можно вставить в окно выбора папки):', 'and choose this folder (you can paste the path into the folder picker):'],
+  s4: ['Закрепите значок', 'Pin the icon'],
+  s4t: ['Нажмите на значок пазла 🧩 справа от адресной строки и на булавку рядом с «Srpski titlovi».',
+    'Click the puzzle icon 🧩 to the right of the address bar, then the pin next to Srpski titlovi.'],
+  s5: ['Пользуйтесь', 'Use it'],
+  s5t: ['Откройте видео (например, на YouTube), нажмите значок расширения → «Выбрать плеер» и кликните по видео. Или нажмите <kbd>{key}</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> на странице.',
+    'Open a video (for example, on YouTube), click the extension icon → Pick player and click the video. Or press <kbd>{key}</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> on the page.'],
+  s5n: ['Первые субтитры появятся через 10–30 секунд, дальше — без задержки. Готовые субтитры сохраняются и при повторном просмотре появляются сразу.',
+    'The first subtitles appear in 10–30 seconds, then without delay. Finished subtitles are kept and show up instantly next time.'],
+  reloadNote: ['Открытые до подключения вкладки нужно обновить (<kbd>{reload}</kbd>). Если Chrome при запуске предупредит о расширениях в режиме разработчика — это нормально, оставьте расширение.',
+    'Tabs opened before connecting need a reload (<kbd>{reload}</kbd>). If Chrome warns about developer mode extensions at startup, that is expected: keep the extension.'],
+  footer: ['Алфавит и размер субтитров — в окне расширения. Данные и журнал (server.log): ',
+    'Subtitle alphabet and size are in the extension window. Data and log (server.log): '],
+  failed: ['не получилось', 'failed'],
+};
+const tr = (k, vars = {}) => (L[k]?.[ru ? 0 : 1] ?? (globalThis.T ? T(k, vars) : k))
+  .replace(/\{(\w+)\}/g, (m, v) => (v in vars ? vars[v] : m));
+const $ = (id) => document.getElementById(id);
 
-  // путь к папке extension рядом с этим файлом
+document.documentElement.lang = LANG;
+for (const el of document.querySelectorAll('[data-l]')) el.textContent = tr(el.dataset.l);
+$('emptyHint').textContent = tr('emptyHint', { key: K.mod });
+$('s5t').innerHTML = tr('s5t', { key: K.mod });
+$('reloadNote').innerHTML = tr('reloadNote', { reload: K.reload });
+
+function setExtPath(p) { $('extPath').textContent = p; $('copyPath').dataset.copy = p; }
+for (const b of document.querySelectorAll('button[data-copy], #copyPath')) {
+  b.textContent = tr('copy');
+  b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); }
+    catch { const r = document.createRange(); r.selectNode(b.previousElementSibling);
+      getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); }
+    b.textContent = tr('copied'); b.classList.add('done');
+    setTimeout(() => { b.textContent = tr('copy'); b.classList.remove('done'); }, 2000);
+  });
+}
+
+const SERVER = 'http://127.0.0.1:8765/';
+
+if (location.protocol === 'file:') {
+  // открыта файлом: путь к папке extension — рядом с этим файлом
   let p = decodeURIComponent(location.pathname).replace(/\/[^/]*$/, '/extension');
   if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1).replace(/\//g, '\\');  // Windows
-  for (const c of document.querySelectorAll('.ext-path')) c.textContent = p;
-  for (const b of document.querySelectorAll('.copy-path')) b.dataset.copy = p;
+  setExtPath(p);
+  showDown();
+  $('guide').open = true;
+  // сервер запущен — перейти на живую страницу (картинку можно грузить с другого адреса без CORS)
+  const probe = () => { const img = new Image();
+    img.onload = () => location.replace(SERVER);
+    img.src = SERVER + 'extension/icons/icon32.png?' + Date.now(); };
+  probe(); setInterval(probe, 3000);
+} else {
+  start();
+}
 
-  // клавиши под Mac: Option (⌥) вместо Alt, ⌘R вместо F5
-  if (/Mac/i.test(navigator.userAgentData?.platform || navigator.platform)) {
-    for (const k of document.querySelectorAll('.mod-key')) k.textContent = '⌥ Option';
-    for (const k of document.querySelectorAll('.reload-key')) k.textContent = '⌘R';
+function showDown() {
+  $('server').className = 'card server bad';
+  $('serverTitle').textContent = tr('serverDown');
+  $('serverSub').textContent = tr('serverDownSub');
+  $('pauseAll').hidden = true;
+}
+
+// ---------------------------------------------------------------- живая страница
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? { cache: 'no-store' } : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+const STATE = {
+  queued: ['st_queued', 'active'], paused: ['st_paused', 'stopped'],
+  downloading: ['st_downloading', 'active'], transcribing: ['st_transcribing', 'active'],
+  done: ['st_done', 'done'], stopped: ['st_stopped', 'stopped'], error: ['st_error', 'error'],
+};
+const fmtDur = (s) => {
+  if (!s) return '';
+  s = Math.round(s);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return (h ? `${h}:${String(m).padStart(2, '0')}` : `${m}`) + ':' + String(sec).padStart(2, '0');
+};
+
+const pending = new Map(), failed = new Map(), hiddenIds = new Set();
+let lastJobs = [], renderedKey = '', confirm = null, confirmTimer = null, pausedAll = false;
+
+async function act(id, label, fn) {
+  pending.set(id, label); failed.delete(id); render(lastJobs);
+  try { await fn(); }
+  catch (e) {
+    failed.set(id, e.message || tr('failed'));
+    setTimeout(() => { failed.delete(id); render(lastJobs); }, 5000);
   }
+  pending.delete(id); render(lastJobs); poll();
+}
 
-  for (const b of document.querySelectorAll('button[data-copy]')) {
-    b.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(b.dataset.copy); }
-      catch { const r = document.createRange(); r.selectNode(b.previousElementSibling);
-        getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); }
-      b.textContent = COPY[1]; b.classList.add('done');
-      setTimeout(() => { b.textContent = COPY[0]; b.classList.remove('done'); }, 2000);
+function askConfirm(kind, id) {
+  confirm = `${kind}:${id}`;
+  clearTimeout(confirmTimer);
+  confirmTimer = setTimeout(() => { confirm = null; render(lastJobs); }, 4000);
+  render(lastJobs);
+}
+
+function render(jobs) {
+  lastJobs = jobs;
+  for (const id of hiddenIds) if (!jobs.some((j) => j.id === id)) hiddenIds.delete(id);
+  // перерисовываем только при изменениях — иначе клик между нажатием и отпусканием теряется
+  const key = JSON.stringify([jobs, [...pending], [...failed], [...hiddenIds], confirm]);
+  if (key === renderedKey) return;
+  renderedKey = key;
+  const visible = jobs.filter((j) => !hiddenIds.has(j.id));
+  const done = visible.filter((j) => j.status === 'done');
+  $('empty').hidden = visible.length > 0;
+  $('jobs').replaceChildren(...visible.filter((j) => j.status !== 'done').map(item));
+  $('doneGroup').hidden = !done.length;
+  $('doneCount').textContent = done.length ? `· ${done.length}` : '';
+  $('doneJobs').replaceChildren(...done.map(item));
+}
+
+function btn(text, cls, onClick, title) {
+  const b = document.createElement('button');
+  b.className = cls; b.textContent = text;
+  if (title) b.title = title;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+function item(j) {
+  let [labelKey, cls] = STATE[j.status] || [j.status, ''];
+  let label = tr(labelKey);
+  const orphan = ['queued', 'paused'].includes(j.status) && j.watched === false;
+  if (orphan) [label, cls] = [tr('pausedTabClosed'), 'stopped'];
+  if (j.reason === 'all') [label, cls] = [tr('pausedAllShort'), 'stopped'];
+  const pct = Math.round((j.progress || 0) * 100);
+  const busy = pending.get(j.id), err = failed.get(j.id);
+
+  const li = document.createElement('li');
+  li.className = `job ${j.status}` + (busy ? ' busy' : '');
+
+  const a = document.createElement('a');
+  a.className = 'job-title';
+  a.textContent = j.title || j.id;
+  a.href = j.url || '#';
+  a.target = '_blank'; a.rel = 'noopener';
+  a.title = (j.title || '') + (j.error ? `\n\n${j.error}` : '');
+
+  const meta = document.createElement('div');
+  meta.className = 'job-meta';
+  const st = document.createElement('span');
+  if (busy) {
+    st.className = 'state active';
+    const sp = document.createElement('i'); sp.className = 'spinner';
+    st.append(sp, busy);
+  } else if (err) {
+    st.className = 'state error'; st.textContent = tr('errorPrefix', { e: err });
+  } else {
+    st.className = `state ${cls}`;
+    st.textContent = ['transcribing', 'stopped', 'paused'].includes(j.status) || orphan
+      ? `${label} · ${pct}%` : label;
+  }
+  meta.append(st);
+  if (j.status === 'error' && j.error && !err) {
+    const e = document.createElement('span'); e.textContent = j.error; meta.append(e);
+  }
+  if (j.duration) { const d = document.createElement('span'); d.textContent = fmtDur(j.duration); meta.append(d); }
+
+  const actions = document.createElement('div');
+  actions.className = 'job-actions';
+  const active = !orphan && ['queued', 'paused', 'downloading', 'transcribing'].includes(j.status);
+  if (active) {
+    actions.append(btn(tr('stop'), 'danger', () =>
+      act(j.id, tr('stopping'), () => api(`/jobs/${encodeURIComponent(j.id)}/stop`, {}))));
+  } else if (orphan || j.status === 'stopped') {
+    actions.append(btn(tr('resume'), 'soft', () =>
+      act(j.id, tr('resuming'), () => api('/jobs', { url: j.url, start: 0, background: true }))));
+  }
+  if (j.status !== 'downloading') {
+    const c = confirm === `redo:${j.id}`;
+    actions.append(btn(c ? tr('confirmRedo') : '↻', c ? 'confirm-blue' : 'ghost icon', () => {
+      if (!c) return askConfirm('redo', j.id);
+      confirm = null;
+      act(j.id, tr('redoing'), () => api(`/jobs/${encodeURIComponent(j.id)}/redo`, { start: 0 }));
+    }, tr('redoTitle')));
+  }
+  const c = confirm === `del:${j.id}`;
+  actions.append(btn(c ? tr('confirmDelete') : '✕', c ? 'confirm' : 'ghost icon', () => {
+    if (!c) return askConfirm('del', j.id);
+    confirm = null;
+    act(j.id, tr('deleting'), async () => {
+      await api(`/jobs/${encodeURIComponent(j.id)}/delete`, {});
+      hiddenIds.add(j.id);
     });
+  }, tr('deleteTitle')));
+  if (busy) for (const b of actions.querySelectorAll('button')) b.disabled = true;
+
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  const fill = document.createElement('i');
+  fill.style.width = (j.status === 'error' ? 100 : pct) + '%';
+  bar.append(fill);
+
+  li.append(a, actions, meta, bar);
+  return li;
+}
+
+$('pauseAll').addEventListener('click', async () => {
+  try { await api('/pause_all', { paused: !pausedAll }); } catch {}
+  poll();
+});
+
+const doneOpen = localStorage.getItem('doneOpen');
+$('doneGroup').open = doneOpen === null ? true : doneOpen === '1';
+$('doneGroup').querySelector('summary').addEventListener('click', () => {
+  localStorage.setItem('doneOpen', $('doneGroup').open ? '0' : '1');
+});
+
+let infoLoaded = false;
+async function poll() {
+  try {
+    const [h, list] = await Promise.all([api('/health'), api('/jobs')]);
+    if (!infoLoaded) {
+      const info = await api('/app/info');
+      infoLoaded = true;
+      setExtPath(info.ext_path);
+      $('version').textContent = (ru ? 'версия ' : 'version ') + info.version;
+      $('version').hidden = false;
+      $('footer').innerHTML = '';
+      $('footer').append(tr('footer'), Object.assign(document.createElement('code'), { textContent: info.data }));
+      // расширение уже обращалось к серверу — инструкция свёрнута
+      $('guide').open = !info.extension_seen;
+      $('connected').hidden = !info.extension_seen;
+      $('connected').textContent = tr('connected');
+    }
+    pausedAll = h.paused_all;
+    const model = `${h.model} · ${h.device}` + (h.model_state === 'loading' ? ` · ${tr('modelLoading')}` : '');
+    $('server').className = 'card server ' + (pausedAll ? 'paused' : 'ok');
+    $('serverTitle').textContent = pausedAll ? tr('serverPaused') : tr('serverOk');
+    $('serverSub').textContent = h.model_error ? h.model_error : model;
+    $('pauseAll').hidden = false;
+    $('pauseAll').textContent = pausedAll ? tr('resumeAll') : tr('pauseAll');
+    $('pauseAll').className = pausedAll ? '' : 'warn';
+    render(list.jobs);
+  } catch {
+    showDown();
   }
+}
+
+function start() {
+  poll();
+  setInterval(poll, 1500);
+}
 </script>
 </body>
 </html>

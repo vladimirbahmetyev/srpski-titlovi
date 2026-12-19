@@ -34,8 +34,8 @@ speech model); after that only the audio of the videos you watch is fetched.
 **macOS.** Drag the app to Applications. On first launch, right-click it → **Open**
 (or System Settings → Privacy & Security → **Open Anyway**).
 
-Both then open a short guide for loading the Chrome extension, a one-time step.
-The app starts with the system and lives in the tray / menu bar.
+Both then open the app page with a short guide for loading the Chrome extension,
+a one-time step. The app starts with the system and lives in the tray / menu bar.
 
 ## Usage
 
@@ -46,6 +46,10 @@ and click the player. The first lines appear in 10–30 seconds.
 - **Follows playback.** Recognition starts at the current position and jumps with seeks.
 - **Queue.** A newly picked video goes first; others pause and resume on their own.
   Closing a tab pauses its video; **Continue** in the popup resumes it in the background.
+- **App page.** `http://127.0.0.1:8765/` opens at startup and from **Open Srpski titlovi**
+  in the tray menu: server state, all videos with progress and the same actions as the popup,
+  and the connection guide. Turn off **Open the page at startup** in the tray menu to skip it.
+  Starting the app again while it runs only opens this page.
 - **Library.** Finished subtitles are cached and load instantly on rewatch; unfinished work
   resumes after a restart. Per video, **↻** re-recognizes from the current position and
   **✕** deletes. **⏸ Pause all** stops all recognition, e.g. while gaming.
