@@ -50,8 +50,8 @@ and click the player. The first lines appear in 10–30 seconds.
   in the tray menu: server state, all videos with progress and the same actions as the popup,
   and the connection guide. Turn off **Open the page at startup** in the tray menu to skip it.
   Starting the app again while it runs only opens this page.
-- **PDF.** **PDF** next to a video on the app page downloads its subtitles with timestamps
-  (each linked to that moment of the video), in Latin or Cyrillic script. **Open the app page ↗**
+- **PDF.** **PDF** next to a video on the app page downloads its subtitles as whole sentences
+  with timestamps (each linked to that moment of the video), in Latin or Cyrillic script. **Open the app page ↗**
   in the popup opens the page.
 - **Library.** Finished subtitles are cached and load instantly on rewatch; unfinished work
   resumes after a restart. Per video, **↻** re-recognizes from the current position and

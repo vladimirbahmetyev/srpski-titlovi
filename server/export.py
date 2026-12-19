@@ -30,6 +30,44 @@ def find_font():
     raise RuntimeError(t("pdf_no_font"))
 
 
+SENTENCE_END = (".", "!", "?", "…")
+CLOSERS = "\"'»“”’)]"
+MAX_SENTENCE_SEC = 60    # без знаков препинания предложение не тянем дольше минуты…
+MAX_SENTENCE_CHARS = 600  # …и длиннее абзаца — иначе тайминги перестают помогать
+PAUSE_SEC = 4.0           # пауза дольше — новое предложение, даже без точки
+
+
+def sentences(segs):
+    """Строки субтитров -> предложения: строки подряд склеиваем, пока предложение не кончится.
+
+    Субтитры режутся по паузам и длине строки, поэтому одно предложение часто разбито на
+    несколько таймингов («…шта ће и како ће да» / «се ради?»). В PDF это читается рвано.
+    У склеенного предложения — время его первой строки.
+    """
+    out, cur = [], None
+    for s in segs:
+        text = " ".join((s.get("text") or "").split())
+        if not text:
+            continue
+        if cur is not None and (s.get("start") or 0) - (cur["end"] or 0) > PAUSE_SEC:
+            out.append(cur)
+            cur = None
+        if cur is None:
+            cur = {"start": s.get("start"), "end": s.get("end"), "text": text}
+        else:
+            cur["text"] += " " + text
+            cur["end"] = s.get("end")
+        ended = cur["text"].rstrip(CLOSERS).endswith(SENTENCE_END)
+        too_long = ((cur["end"] or 0) - (cur["start"] or 0) >= MAX_SENTENCE_SEC
+                    or len(cur["text"]) >= MAX_SENTENCE_CHARS)
+        if ended or too_long:
+            out.append(cur)
+            cur = None
+    if cur is not None:
+        out.append(cur)
+    return out
+
+
 def fmt_time(sec):
     sec = int(sec or 0)
     h, m, s = sec // 3600, sec % 3600 // 60, sec % 60
@@ -63,7 +101,7 @@ def make_pdf(data):
         pdf.set_font("body", size=9)
         pdf.set_text_color(26, 95, 180)
         pdf.multi_cell(0, 5, data["url"], link=data["url"], new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    segs = data.get("segments") or []
+    segs = sentences(data.get("segments") or [])
     facts = [t("pdf_duration", d=fmt_time(data.get("duration"))), t("pdf_lines", n=len(segs)),
              time.strftime("%d.%m.%Y")]
     if not data.get("complete"):
@@ -79,9 +117,7 @@ def make_pdf(data):
     ts_w, line_h = 18, 5.6
     text_w = pdf.w - pdf.l_margin - pdf.r_margin - ts_w
     for s in segs:
-        text = (s.get("text") or "").strip()
-        if not text:
-            continue
+        text = s["text"]
         pdf.set_font("body", size=10.5)
         lines = len(pdf.multi_cell(text_w, line_h, text, dry_run=True, output="LINES"))
         # реплику не разрываем между страницами вместе с её временем
@@ -95,7 +131,7 @@ def make_pdf(data):
         pdf.set_font("body", size=10.5)
         pdf.set_text_color(30)
         pdf.multi_cell(text_w, line_h, text, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        pdf.ln(1.5)
+        pdf.ln(2.2)
     return bytes(pdf.output())
 
 

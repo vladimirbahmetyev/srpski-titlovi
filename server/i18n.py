@@ -44,7 +44,7 @@ STRINGS = {
     "pdf_no_font": {"ru": "не найден шрифт для PDF (Arial или DejaVu Sans)",
                     "en": "no font for the PDF (Arial or DejaVu Sans)"},
     "pdf_duration": {"ru": "длительность {d}", "en": "duration {d}"},
-    "pdf_lines": {"ru": "реплик: {n}", "en": "{n} lines"},
+    "pdf_lines": {"ru": "предложений: {n}", "en": "{n} sentences"},
     "pdf_partial": {"ru": "распознано {pct}%", "en": "{pct}% recognized"},
     "crashed_job": {"ru": "программа падала на этом видео — удалите его и выберите заново",
                     "en": "the app crashed on this video — delete it and pick it again"},

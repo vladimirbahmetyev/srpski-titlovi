@@ -36,7 +36,7 @@ def test_pdf_of_done_video(api):
     assert body.startswith(b"%PDF")
     assert "Видео Vid00000p01" in unquote(headers["Content-Disposition"])
     text = pdf_text(body)
-    assert "Zdravo" in text and "0:05" in text  # FakeModel: реплика каждые 5 с
+    assert "Zdravo" in text and "0:00" in text
 
 
 def test_pdf_script_choice(api):
@@ -82,10 +82,52 @@ def test_long_transcript_paginates():
     pypdf = pytest.importorskip("pypdf")
     import io
     pages = pypdf.PdfReader(io.BytesIO(body)).pages
-    assert len(pages) >= 10
+    assert len(pages) >= 5
     assert "Rečenica broj 599" in pages[-1].extract_text()  # последняя реплика на последней странице
 
 
 def test_filename_is_safe():
     assert export.filename('Ime: "a/b\\c" <x>?') == "Ime a b c x.pdf"
     assert export.filename(None) == "subtitles.pdf"
+
+
+# ---------------------------------------------------------------- предложения
+
+def seg(a, b, text):
+    return {"start": a, "end": b, "text": text}
+
+
+def test_sentence_split_over_lines_is_joined():
+    """Случай из жизни: «…одлука шта ће и како ће да» / «се ради?» — одно предложение."""
+    out = export.sentences([
+        seg(29, 31, "Како је текао тај процес од оно констатовања,"),
+        seg(34, 39, "ми сад имамо проблем, па до тренутка када је донета одлука шта ће и како ће да"),
+        seg(40, 41, "се ради?"),
+        seg(44, 47, "Инспира је мало сложена структура."),
+    ])
+    assert [x["start"] for x in out] == [29, 44]
+    assert out[0]["text"].endswith("како ће да се ради?")
+    assert out[0]["end"] == 41
+
+
+@pytest.mark.parametrize("end", ["kraj.", "kraj!", "kraj?", "kraj…", "kraj.»", 'kraj."'])
+def test_sentence_ends(end):
+    out = export.sentences([seg(0, 1, end), seg(1, 2, "dalje")])
+    assert [x["text"] for x in out] == [end, "dalje"]
+
+
+def test_long_pause_starts_new_sentence():
+    out = export.sentences([seg(0, 2, "bez tačke"), seg(10, 12, "posle pauze")])
+    assert [x["start"] for x in out] == [0, 10]
+
+
+def test_no_punctuation_is_capped():
+    lines = [seg(i * 3, i * 3 + 3, "reč reč reč") for i in range(60)]  # 3 минуты без точек и пауз
+    out = export.sentences(lines)
+    assert len(out) >= 3
+    assert all(x["end"] - x["start"] <= export.MAX_SENTENCE_SEC + 3 for x in out)
+    assert " ".join(x["text"] for x in out) == " ".join(l["text"] for l in lines)  # ничего не потеряли
+
+
+def test_empty_lines_skipped():
+    assert export.sentences([seg(0, 1, "  "), seg(1, 2, "tekst.")]) == [seg(1, 2, "tekst.")]
