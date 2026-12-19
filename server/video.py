@@ -20,6 +20,9 @@ VIDEO_FORMAT = ("bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]/"
                 "b[ext=mp4][vcodec^=avc1][height<=1080]/"
                 "bv*[height<=1080]+ba/b")
 TRACKS = [("latin", "Latinica"), ("cyrillic", "Ћирилица")]
+# SRT рядом с видео: Медиаплеер Windows дорожки субтитров внутри MP4 не видит, а файл
+# с тем же именем подхватывает сам (латиница); кириллицу выбирают в «Choose subtitle file»
+SIDE_SRT = [("latin", ".srt"), ("cyrillic", ".sr-Cyrl.srt")]
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -232,7 +235,8 @@ class Exports:
                 # в эту папку писать нельзя — в «Загрузки»
                 out = unique_path(downloads_dir(), name + ext)
                 shutil.move(str(made), out)
-            self._set(jid, state="done", file=str(out), size=out.stat().st_size)
+            side = self.write_side_srt(jid, out)
+            self._set(jid, state="done", file=str(out), size=out.stat().st_size, srt=[str(f) for f in side])
             print(f"[mp4] {jid}: готово — {out} ({out.stat().st_size // 2**20} МБ)", flush=True)
         except Exception as e:
             traceback.print_exc()
@@ -267,6 +271,15 @@ class Exports:
         if not files:
             raise RuntimeError("yt-dlp не сохранил видео")
         return files[0]
+
+    def write_side_srt(self, jid, video_file):
+        """SRT рядом с видео, с тем же именем — для плееров, не читающих дорожки внутри файла."""
+        made = []
+        for script, suffix in SIDE_SRT:
+            f = Path(video_file).with_name(Path(video_file).stem + suffix)
+            f.write_text(export.make_srt(self.transcript(jid, script)["segments"]), "utf-8-sig")
+            made.append(f)
+        return made
 
     def mux(self, src, subs, out, sub_codec="mov_text"):
         """Видео и звук как есть (-c copy) + дорожки субтитров (mov_text — родной формат MP4)."""

@@ -109,6 +109,11 @@ def test_mp4_export_flow(api, mp4_exports):
     out = mp4_exports.out / "Видео Vid00000m01.mp4"
     assert st["file"] == str(out) and out.exists() and st["size"] == out.stat().st_size
     assert streams(out).count("Subtitle: mov_text") == 2
+    # SRT рядом: Медиаплеер Windows дорожки внутри MP4 не показывает, а такой файл подхватывает
+    lat, cyr = out.with_suffix(".srt"), out.with_name(out.stem + ".sr-Cyrl.srt")
+    assert st["srt"] == [str(lat), str(cyr)]
+    assert lat.read_bytes().startswith(b"\xef\xbb\xbf")  # BOM: плееры Windows узнают UTF-8
+    assert "Zdravo" in lat.read_text("utf-8-sig") and "Здраво" in cyr.read_text("utf-8-sig")
     assert not list((mp4_exports.work).glob("mp4-*"))  # временная папка убрана
     assert mp4_exports.calls == ["https://www.youtube.com/watch?v=Vid00000m01"]
 
