@@ -40,6 +40,8 @@ STRINGS = {
     "live": {"ru": "Прямые трансляции не поддерживаются", "en": "Live streams are not supported"},
     "deleted": {"ru": "удалено", "en": "deleted"},
     "no_job": {"ru": "нет такой задачи", "en": "no such job"},
+    "crashed_job": {"ru": "программа падала на этом видео — удалите его и выберите заново",
+                    "en": "the app crashed on this video — delete it and pick it again"},
     "json_only": {"ru": "нужен Content-Type: application/json", "en": "Content-Type: application/json required"},
     "no_ffmpeg": {"ru": "Не найден ffmpeg (pip install imageio-ffmpeg)",
                   "en": "ffmpeg not found (pip install imageio-ffmpeg)"},
@@ -69,6 +71,10 @@ STRINGS = {
     "started": {"ru": "Сервер субтитров запущен. Осталось подключить расширение к Chrome.",
                 "en": "The subtitle server is running. Now connect the extension to Chrome."},
     "updated_to": {"ru": "Srpski titlovi обновлён до версии {v}", "en": "Srpski titlovi updated to version {v}"},
+    "restarted_after_crash": {"ru": "Сервер субтитров упал и перезапущен. Подробности — в server.log",
+                              "en": "The subtitle server crashed and was restarted. Details are in server.log"},
+    "crash_loop": {"ru": "Сервер субтитров падает снова и снова, перезапуск остановлен.\n\nЖурнал: {log}",
+                   "en": "The subtitle server keeps crashing, so it is no longer restarted.\n\nLog: {log}"},
 
     # обновления
     "upd_from_source": {"ru": "Есть версия {v} — запуск из исходников, обновите через git",

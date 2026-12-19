@@ -192,6 +192,8 @@ def clean_state():
     server.current_job = None
     for f in server.CACHE.iterdir():
         f.unlink()
+    server.CRASHES.unlink(missing_ok=True)
+    server.RUNNING_MARK.unlink(missing_ok=True)
     videos.durations.clear()
     videos.downloads.clear()
 

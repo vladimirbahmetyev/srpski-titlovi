@@ -11,14 +11,58 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent                      # рядом лежат extension/ и guide.html
 APP_NAME = "SrpskiTitlovi"
+CHILD_ENV = "SRPSKI_CHILD"              # задан — мы рабочий процесс под присмотром сторожа
+EXIT_ALREADY_RUNNING = 3                # порт занят: уже запущены, перезапускать не нужно
 
-# без консоли (pythonw / .app) пишем вывод в лог, иначе print и yt-dlp падают
+import logs  # noqa: E402
+
+
+def supervise():
+    """Сторож: запускает программу дочерним процессом и поднимает её снова после вылета.
+
+    try/except не спасает от нативного падения (CUDA, ctranslate2: abort, 0xc0000409) —
+    оно убивает весь процесс. Сторож маленький, без CUDA и моделей, ему падать не от чего.
+    Код 0 — «Выход» или обновление, EXIT_ALREADY_RUNNING — второй запуск: тогда не перезапускаем.
+    Больше MAX_CRASHES вылетов за CRASH_WINDOW — сдаёмся и показываем сообщение.
+    """
+    from i18n import t
+    MAX_CRASHES, CRASH_WINDOW = 5, 600
+    data = logs.data_dir()
+    crashes = []
+    args = [a for a in sys.argv[1:] if a != "--after-crash"]
+    while True:
+        env = dict(os.environ, **{CHILD_ENV: "1"})
+        t0 = time.time()
+        try:
+            code = subprocess.call([sys.executable, str(HERE / "tray.py"), *args], env=env)
+        except OSError as e:
+            logs.append(data, f"[crash] сторож: не удалось запустить программу: {e!r}")
+            return 1
+        if code in (0, EXIT_ALREADY_RUNNING):
+            return code
+        now = time.time()
+        crashes = [c for c in crashes if now - c < CRASH_WINDOW] + [now]
+        logs.append(data, f"[crash] программа завершилась с кодом {code & 0xFFFFFFFF:#x} через "
+                          f"{now - t0:.0f} с; вылет {len(crashes)} из {MAX_CRASHES} за "
+                          f"{CRASH_WINDOW // 60} мин — перезапускаю")
+        if len(crashes) >= MAX_CRASHES:
+            logs.append(data, "[crash] падает слишком часто — больше не перезапускаю")
+            logs.alert("Srpski titlovi", t("crash_loop", log=data / "server.log"))
+            return 1
+        time.sleep(2)
+        # обновлением после перезапуска считать не нужно; флаг — для уведомления «перезапущено»
+        args = [a for a in sys.argv[1:] if a not in ("--after-crash", "--just-updated")] + ["--after-crash"]
+
+
+if __name__ == "__main__" and not os.environ.get(CHILD_ENV) and "--no-supervisor" not in sys.argv:
+    sys.exit(supervise())
+
 import server  # noqa: E402  (сначала импорт: он знает, где папка данных)
 
 LOG = server.DATA / "server.log"
-if sys.stdout is None or not sys.stdout.isatty() or os.environ.get("SUBS_LOG"):
-    f = open(LOG, "a", encoding="utf-8", buffering=1)
-    sys.stdout = sys.stderr = f
+# без консоли (pythonw / .app) пишем вывод в лог, иначе print и yt-dlp падают
+logs.setup(server.DATA, to_file=sys.stdout is None or not sys.stdout.isatty()
+           or bool(os.environ.get("SUBS_LOG")))
 
 def windows_look():
     """Чёткое меню на экранах с масштабом (4K, 150%) и тёмная тема, как в системе.
@@ -166,6 +210,33 @@ def public_root():
 PUBLIC = ROOT  # заменяется в main()
 
 
+def ensure_dev_shortcut():
+    """Запуск из исходников (Windows): ярлык «Srpski titlovi (dev)» в меню «Пуск», чтобы
+    поднять программу заново без терминала. Установленная версия ставит свой ярлык сама."""
+    try:
+        appdata = os.environ.get("APPDATA")
+        if not appdata:
+            return
+        lnk = Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Srpski titlovi (dev).lnk"
+        cmd = _launch_cmd()
+        ico = server.DATA / "icon.ico"
+        if not ico.exists():
+            Image.open(ROOT / "extension" / "icons" / "icon128.png").save(
+                ico, sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128)])
+        q = lambda v: "'" + str(v).replace("'", "''") + "'"  # noqa: E731  строка PowerShell
+        script = (f"$s = (New-Object -ComObject WScript.Shell).CreateShortcut({q(lnk)}); "
+                  f"$s.TargetPath = {q(cmd[0])}; $s.Arguments = {q(subprocess.list2cmdline(cmd[1:]))}; "
+                  f"$s.WorkingDirectory = {q(HERE)}; $s.IconLocation = {q(ico)}; $s.Save()")
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                           capture_output=True, text=True, timeout=30, creationflags=server.NO_WINDOW)
+        if r.returncode == 0:
+            print(f"[tray] ярлык в меню «Пуск»: {lnk.name}", flush=True)
+        else:
+            print(f"[tray] ярлык не создан: {r.stderr.strip()[:300]}", flush=True)
+    except Exception as e:
+        logs.error("ярлык в меню «Пуск»", e)
+
+
 def open_guide(*_):
     webbrowser.open((PUBLIC / "guide.html").as_uri())
 
@@ -196,11 +267,12 @@ def main():
     except Exception as e:
         print(f"[tray] не удалось скопировать расширение: {e}", flush=True)
     try:
-        httpd = server.start(preload=True)
+        httpd = server.start(preload=True, after_crash="--after-crash" in sys.argv)
     except OSError:
         # порт занят — значит, уже запущены (второй клик по ярлыку)
+        print("[tray] уже запущены (порт занят) — открываю инструкцию", flush=True)
         open_guide()
-        return
+        sys.exit(EXIT_ALREADY_RUNNING)
 
     first_run_flag = server.DATA / ".first-run-done"
     if not first_run_flag.exists():
@@ -283,16 +355,23 @@ def main():
     def status_updater():
         last = None
         while True:
-            text = status_text()
-            extra = upd.status_line()
-            badge = upd.state if upd.state in badges and not (
-                upd.state == "available" and not upd.installed()) else None
-            key = (text, extra, badge)
-            if key != last:
-                title = f"Srpski titlovi — {text}" + (f"\n{extra}" if extra else "")
-                ui(apply_status, title[:127], badges[badge] if badge else image)
-                last = key
+            try:
+                last = update_status(last)
+            except Exception as e:
+                logs.error("статус в трее", e)
             time.sleep(1)
+
+    def update_status(last):
+        text = status_text()
+        extra = upd.status_line()
+        badge = upd.state if upd.state in badges and not (
+            upd.state == "available" and not upd.installed()) else None
+        key = (text, extra, badge)
+        if key != last:
+            title = f"Srpski titlovi — {text}" + (f"\n{extra}" if extra else "")
+            ui(apply_status, title[:127], badges[badge] if badge else image)
+            last = key
+        return last
 
     def on_ready(icon):
         ui(setattr, icon, "visible", True)
@@ -305,6 +384,11 @@ def main():
             open_guide()
         elif prev or "--just-updated" in sys.argv:  # флаг передаёт установщик после тихого обновления
             notify(t("updated_to", v=server.VERSION))
+        elif "--after-crash" in sys.argv:  # флаг передаёт сторож
+            notify(t("restarted_after_crash"))
+        print(f"[tray] запущен, версия {server.VERSION}", flush=True)
+        if sys.platform == "win32" and not upd.installed():
+            threading.Thread(target=ensure_dev_shortcut, daemon=True).start()
 
     if sys.platform == "darwin":
         # только значок в строке меню, без иконки в Dock

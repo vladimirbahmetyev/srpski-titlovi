@@ -29,6 +29,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
+import logs
+
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("SUBS_PORT", "8765"))
 LANGUAGE = os.environ.get("WHISPER_LANG", "sr")
@@ -46,16 +48,6 @@ VIEWER_TIMEOUT = 180  # с: нет вестей от вкладки дольше
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # не мигать окнами консоли на Windows
 
 
-def data_dir():
-    if os.environ.get("SUBS_DATA"):
-        return Path(os.environ["SUBS_DATA"])
-    if sys.platform == "win32":
-        return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "SrpskiTitlovi"
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "SrpskiTitlovi"
-    return Path.home() / ".local" / "share" / "SrpskiTitlovi"
-
-
 def app_version():
     try:
         m = Path(__file__).resolve().parent.parent / "extension" / "manifest.json"
@@ -65,7 +57,7 @@ def app_version():
 
 
 VERSION = app_version()
-DATA = data_dir()
+DATA = logs.data_dir()
 CACHE = DATA / "cache"
 CACHE.mkdir(parents=True, exist_ok=True)
 
@@ -268,6 +260,7 @@ def ydl_opts(**extra):
     opts = {
         "quiet": True,
         "no_warnings": True,
+        "noprogress": True,  # прогресс скачивания в журнале — сотни строк мусора
         "noplaylist": True,
         "format": "bestaudio/best",
         "outtmpl": str(CACHE / "%(extractor)s-%(id)s.%(ext)s"),
@@ -600,6 +593,7 @@ def remove_files(jid):
 
 def delete_job(jid):
     """Удалить полностью: остановить, стереть субтитры и аудио, убрать из списка."""
+    forget_crashes(jid)
     with jobs_lock:
         job = jobs.pop(jid, None)
     if job:
@@ -726,6 +720,65 @@ def run_job(job):
         pass
 
 
+# ---------------------------------------------------------------- вылеты
+# Нативное падение (CUDA, ctranslate2) убивает процесс целиком, try/except его не ловит.
+# Сторож (tray.py) перезапускает программу; чтобы видео, на котором она падает, не роняло её
+# по кругу, перед распознаванием пишем метку. Перезапуск после вылета с меткой на месте —
+# на этом видео и упали; после CRASH_LIMIT таких падений видео получает ошибку.
+RUNNING_MARK = DATA / "running-job.json"
+CRASHES = DATA / "crashes.json"
+CRASH_LIMIT = 2
+
+
+def crash_counts():
+    try:
+        return json.loads(CRASHES.read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_crashes(d):
+    try:
+        CRASHES.write_text(json.dumps(d), "utf-8")
+    except OSError:
+        pass
+
+
+def forget_crashes(jid):
+    d = crash_counts()
+    if d.pop(jid, None) is not None:
+        _save_crashes(d)
+
+
+def note_crash(after_crash):
+    """При старте: метка осталась — прошлый процесс не дошёл до конца распознавания."""
+    try:
+        jid = json.loads(RUNNING_MARK.read_text("utf-8"))["id"]
+    except (OSError, ValueError, KeyError):
+        return
+    clear_running()
+    if not after_crash:
+        return  # выключили компьютер / сняли процесс — это не вылет
+    d = crash_counts()
+    d[jid] = d.get(jid, 0) + 1
+    _save_crashes(d)
+    print(f"[crash] прошлый процесс упал, распознавая {jid} (раз {d[jid]} из {CRASH_LIMIT})", flush=True)
+
+
+def set_running(jid):
+    try:
+        RUNNING_MARK.write_text(json.dumps({"id": jid, "at": time.time()}), "utf-8")
+    except OSError:
+        pass
+
+
+def clear_running():
+    try:
+        RUNNING_MARK.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 current_job = None  # что распознаётся прямо сейчас
 paused_all = False  # общая пауза (трей / popup): ничего не распознаём
 
@@ -750,6 +803,17 @@ def prioritize(job):
 
 
 def worker():
+    """Поток распознавания. Ошибка вне задачи (выбор следующей и т.п.) не должна его убить:
+    тогда бы всё молча встало — пишем в журнал и продолжаем."""
+    while True:
+        try:
+            _worker_loop()
+        except Exception as e:
+            logs.error("поток распознавания", e)
+            time.sleep(1)
+
+
+def _worker_loop():
     while True:
         with work_cv:
             job = None
@@ -763,20 +827,32 @@ def worker():
         global current_job
         current_job = job
         t0 = time.time()
+        if crash_counts().get(job.id, 0) >= CRASH_LIMIT:
+            print(f"[crash] {job.id}: программа падала на этом видео {CRASH_LIMIT} раза — не распознаю",
+                  flush=True)
+            job.status = "error"
+            job.error = t("crashed_job")
+            job.updated = time.time()
+            current_job = None
+            continue
         print(f"[job] {job.id}: {job.title}", flush=True)
         job.idle.clear()
+        set_running(job.id)
         try:
             run_job(job)
             if job.deleted:
                 remove_files(job.id)
             elif job.status == "done":
+                forget_crashes(job.id)
                 print(f"[job] {job.id} готово за {time.time() - t0:.0f} с", flush=True)
         except Exception as e:
-            traceback.print_exc()
+            logs.error(f"задача {job.id}", e)
             job.status = "error"
             job.error = str(e)
             job.updated = time.time()
         finally:
+            clear_running()
+            current_job = None
             job.idle.set()
 
 
@@ -793,6 +869,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        self._safe(self._get)
+
+    def _get(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         if u.path == "/health":
@@ -821,6 +900,21 @@ class Handler(BaseHTTPRequestHandler):
         self.send(404, {"error": "not found"})
 
     def do_POST(self):
+        self._safe(self._post)
+
+    def _safe(self, fn):
+        try:
+            fn()
+        except (ConnectionError, TimeoutError):
+            pass  # вкладку закрыли посреди ответа
+        except Exception as e:
+            logs.error(f"{self.command} {self.path}", e)
+            try:
+                self.send(500, {"error": str(e)})
+            except Exception:
+                pass
+
+    def _post(self):
         path = urlparse(self.path).path
         # Только JSON: такой запрос чужой сайт не отправит без CORS-разрешения,
         # а мы его не даём. Расширение (host_permissions) и установщик — могут.
@@ -888,16 +982,18 @@ def on_shutdown():
     os._exit(0)
 
 
-def start(preload=True):
-    """Запустить сервер в фоновых потоках. Возвращает объект сервера (для shutdown)."""
+def start(preload=True, after_crash=False):
+    """Запустить сервер в фоновых потоках. Возвращает объект сервера (для shutdown).
+    after_crash — сторож перезапустил нас после вылета."""
+    note_crash(after_crash)
     resume_unfinished()
-    threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=worker, name="worker", daemon=True).start()
     if preload:
         def _preload():
             try:
                 get_model()
-            except Exception:
-                traceback.print_exc()
+            except Exception as e:
+                logs.error("загрузка модели", e)
         threading.Thread(target=_preload, daemon=True).start()
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -908,6 +1004,7 @@ def start(preload=True):
 
 
 def main():
+    logs.setup(DATA, to_file=sys.stdout is None)
     start(preload="--no-preload" not in sys.argv)
     try:
         while True:

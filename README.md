@@ -72,6 +72,12 @@ are dropped and re-transcribed, and silent gaps longer than 8 s are re-checked i
 pieces with stock hallucinations filtered out. Segments and progress are persisted, so jobs
 survive restarts.
 
+The tray app runs under a small supervisor process. If the app crashes, including native
+crashes in CUDA or ctranslate2 that `try`/`except` cannot catch, the supervisor restarts it
+and the tray shows a notice. A video that crashed the app twice is marked as an error
+instead of being retried. After 5 crashes in 10 minutes the supervisor stops and shows a
+message.
+
 ## Development
 
 ### Layout
@@ -81,12 +87,19 @@ survive restarts.
 | [`extension/`](extension/) | Chrome extension (MV3): player picker, overlay, popup, background worker |
 | [`server/server.py`](server/server.py) | HTTP API, job queue, download and transcription pipeline |
 | [`server/engines.py`](server/engines.py) | Engine selection: MLX, CUDA or CPU |
-| [`server/tray.py`](server/tray.py), [`updater.py`](server/updater.py) | Tray app, autostart, self-update |
+| [`server/tray.py`](server/tray.py), [`updater.py`](server/updater.py) | Tray app, supervisor, autostart, self-update |
+| [`server/logs.py`](server/logs.py) | Event and error log, crash traces |
 | [`installer/`](installer/) | Inno Setup script, icons, release publishing |
 | [`tests/`](tests/), [`server/tests/`](server/tests/) | Extension, browser and server tests |
 
 User data lives in `%LOCALAPPDATA%\SrpskiTitlovi` (Windows) or
-`~/Library/Application Support/SrpskiTitlovi` (macOS).
+`~/Library/Application Support/SrpskiTitlovi` (macOS):
+
+| File | Contents |
+|---|---|
+| `server.log` | Timestamped events and errors with tracebacks, including native library output; rotated at 5 MB |
+| `crash.log` | Stack traces of all threads on a native crash |
+| `cache/` | Subtitles and downloaded audio |
 
 ### Run from source
 
@@ -95,6 +108,8 @@ cd server
 uv sync                  # add --extra cuda on Windows with an NVIDIA GPU
 uv run tray.py           # or: uv run server.py (no tray, logs to the console)
 ```
+
+On Windows a source run adds a **Srpski titlovi (dev)** Start menu shortcut to start it again.
 
 Load `extension/` via `chrome://extensions` → **Developer mode** → **Load unpacked**.
 Override the engine with `WHISPER_ENGINE=mlx|cuda|cpu` and `WHISPER_MODEL=<name>`,
