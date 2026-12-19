@@ -120,6 +120,7 @@ STRINGS = {
 }
 
 
-def t(key, **kw):
-    s = STRINGS[key][LANG]
+def t(key, lang=None, **kw):
+    """Строка на языке системы; lang="ru"|"en" — на выбранном (страница программы)."""
+    s = STRINGS[key][lang if lang in ("ru", "en") else LANG]
     return s.format(**kw) if kw else s

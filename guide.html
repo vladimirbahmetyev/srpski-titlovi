@@ -32,6 +32,9 @@
   header img { width: 52px; height: 52px; border-radius: 12px; }
   header h1 { margin: 0; font-size: 26px; letter-spacing: -.01em; }
   header p { margin: 2px 0 0; color: var(--muted); }
+  .lang { display: flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; flex: none; }
+  .lang button { background: var(--card); color: var(--muted); border-radius: 0; padding: 4px 11px; font-size: 13px; }
+  .lang button.on { background: var(--blue); color: #fff; }
   .chip { margin-left: auto; padding: 4px 10px; border-radius: 999px; background: var(--card);
     border: 1px solid var(--line); color: var(--muted); font-size: 13px; white-space: nowrap; }
 
@@ -153,6 +156,9 @@
       <p data-l="tagline"></p>
     </div>
     <span id="version" class="chip" hidden></span>
+    <div class="lang" role="group" aria-label="Language">
+      <button data-lang="ru">RU</button><button data-lang="en">EN</button>
+    </div>
   </header>
 
   <section class="card server" id="server">
@@ -205,8 +211,19 @@
 // Страница программы. Через сервер (http://127.0.0.1:8765/) — живой список видео с теми же
 // действиями, что в окне расширения, и инструкция подключения. Открыта файлом (ярлык
 // установщика) — переходит на сервер, если он запущен, иначе показывает только инструкцию.
-const LANG = globalThis.UI_LANG || (/^ru\b/i.test(navigator.language) ? 'ru' : 'en');
+// язык: выбранный на странице (RU / EN), иначе — язык браузера
+const saved = localStorage.getItem('lang');
+const LANG = saved === 'ru' || saved === 'en' ? saved
+  : (globalThis.UI_LANG || (/^ru\b/i.test(navigator.language) ? 'ru' : 'en'));
 const ru = LANG === 'ru';
+for (const b of document.querySelectorAll('.lang button')) {
+  b.classList.toggle('on', b.dataset.lang === LANG);
+  b.addEventListener('click', () => {
+    if (b.dataset.lang === LANG) return;
+    localStorage.setItem('lang', b.dataset.lang);
+    location.reload();  // все тексты, включая список видео, — заново на новом языке
+  });
+}
 const K = globalThis.KEYS || { mod: 'Alt', reload: 'F5' };
 const L = {
   tagline: ['Сербские субтитры для любого видео — распознаются на этом компьютере',
@@ -269,7 +286,7 @@ const L = {
   mp4ShowTitle: ['Показать файл в папке', 'Show the file in its folder'],
   mp4Error: ['MP4: {e}', 'MP4: {e}'],
 };
-const tr = (k, vars = {}) => (L[k]?.[ru ? 0 : 1] ?? (globalThis.T ? T(k, vars) : k))
+const tr = (k, vars = {}) => (L[k]?.[ru ? 0 : 1] ?? globalThis.I18N_STRINGS?.[k]?.[ru ? 0 : 1] ?? k)
   .replace(/\{(\w+)\}/g, (m, v) => (v in vars ? vars[v] : m));
 const $ = (id) => document.getElementById(id);
 
@@ -496,7 +513,8 @@ function item(j) {
 
 // PDF и SRT через fetch, а не ссылкой: ошибку («пока нет реплик») показываем у видео, а не JSON-страницей
 async function download(j, kind) {
-  const res = await fetch(`/jobs/${encodeURIComponent(j.id)}/${kind}?script=${$('script').value}`, { cache: 'no-store' });
+  const res = await fetch(`/jobs/${encodeURIComponent(j.id)}/${kind}?script=${$('script').value}&lang=${LANG}`,
+    { cache: 'no-store' });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
   const cd = res.headers.get('Content-Disposition') || '';
   const m = cd.match(/filename\*=UTF-8''([^;]+)/);

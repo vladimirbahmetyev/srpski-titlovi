@@ -131,3 +131,17 @@ def test_no_punctuation_is_capped():
 
 def test_empty_lines_skipped():
     assert export.sentences([seg(0, 1, "  "), seg(1, 2, "tekst.")]) == [seg(1, 2, "tekst.")]
+
+
+def test_pdf_labels_follow_page_language(api):
+    jid = start(api, "Vid00000p03", duration=10)
+    wait_status(api, jid, "done")
+    en = pdf_text(fetch_pdf_lang(jid, "en"))
+    ru = pdf_text(fetch_pdf_lang(jid, "ru"))
+    assert "duration" in en and "sentences" in en
+    assert "длительность" in ru and "предложений" in ru
+
+
+def fetch_pdf_lang(jid, lang):
+    with urllib.request.urlopen(f"{BASE}/jobs/{jid}/pdf?script=latin&lang={lang}", timeout=30) as r:
+        return r.read()

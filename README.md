@@ -67,7 +67,8 @@ and click the player. The first lines appear in 10–30 seconds.
 - **Display.** Latin or Cyrillic script, adjustable size, selectable and copyable text.
 - **Updates.** Checked daily, installed silently when idle, verified by SHA-256.
   Manual check: **Check and update** in the tray menu.
-- **Language.** The UI follows the system language: English or Russian.
+- **Language.** The UI follows the system language: English or Russian. The app page has
+  an **RU / EN** switch; PDF labels follow it.
 
 Not supported: DRM-protected sites (Netflix etc.) and live streams.
 

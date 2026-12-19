@@ -1033,7 +1033,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, {"error": t("no_job"), "code": "no_job"})
             if not data["segments"]:
                 return self.send(409, {"error": t("pdf_empty")})
-            body = export.make_pdf(data)
+            body = export.make_pdf(data, q.get("lang", [None])[0])
             print(f"[pdf] {m.group(1)}: {len(data['segments'])} реплик, {len(body) // 1024} КБ", flush=True)
             return self.send_download(body, "application/pdf", export.filename(data["title"]))
         if u.path == "/health":

@@ -77,6 +77,7 @@
 
   const i = LANG === 'ru' ? 0 : 1;
   globalThis.UI_LANG = LANG;
+  globalThis.I18N_STRINGS = S;  // страница программы переключает язык сама
   globalThis.KEYS = { mod: IS_MAC ? '⌥ Option' : 'Alt', reload: IS_MAC ? '⌘R' : 'F5' };
   globalThis.T = (key, vars = {}) => {
     const s = S[key]?.[i] ?? key;

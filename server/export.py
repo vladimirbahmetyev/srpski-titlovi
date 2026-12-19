@@ -82,8 +82,9 @@ class _Doc(FPDF):
         self.cell(0, 6, f"Srpski titlovi · {self.page_no()}/{{nb}}", align="C")
 
 
-def make_pdf(data):
-    """data: title, url, duration, complete, progress, segments [{start, end, text}] -> bytes."""
+def make_pdf(data, lang=None):
+    """data: title, url, duration, complete, progress, segments [{start, end, text}] -> bytes.
+    lang — язык подписей (как на странице программы), иначе язык системы."""
     regular, bold = find_font()
     pdf = _Doc(format="A4")
     pdf.set_margins(16, 16, 16)
@@ -102,10 +103,10 @@ def make_pdf(data):
         pdf.set_text_color(26, 95, 180)
         pdf.multi_cell(0, 5, data["url"], link=data["url"], new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     segs = sentences(data.get("segments") or [])
-    facts = [t("pdf_duration", d=fmt_time(data.get("duration"))), t("pdf_lines", n=len(segs)),
+    facts = [t("pdf_duration", lang, d=fmt_time(data.get("duration"))), t("pdf_lines", lang, n=len(segs)),
              time.strftime("%d.%m.%Y")]
     if not data.get("complete"):
-        facts.insert(2, t("pdf_partial", pct=round((data.get("progress") or 0) * 100)))
+        facts.insert(2, t("pdf_partial", lang, pct=round((data.get("progress") or 0) * 100)))
     pdf.set_font("body", size=9)
     pdf.set_text_color(110)
     pdf.cell(0, 6, " · ".join(facts), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
