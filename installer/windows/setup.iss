@@ -81,6 +81,9 @@ Name: "{userdesktop}\{#AppName}"; Filename: "{app}\server\.venv\Scripts\pythonw.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; \
   ValueName: "SrpskiTitlovi"; ValueData: """{app}\server\.venv\Scripts\pythonw.exe"" ""{app}\server\tray.py"""; \
   Flags: uninsdeletevalue; Tasks: autostart
+; имя и значок для уведомлений Windows (программа пишет их и сама); при удалении — убрать
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\SrpskiTitlovi"; ValueType: string; \
+  ValueName: "DisplayName"; ValueData: "Srpski titlovi"; Flags: uninsdeletekey
 
 [Run]
 ; 1. Python и библиотеки (uv скачивает сам). CUDA — только если есть видеокарта NVIDIA.

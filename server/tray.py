@@ -60,6 +60,45 @@ def supervise():
         args = [a for a in sys.argv[1:] if a not in ("--after-crash", "--just-updated")] + ["--after-crash"]
 
 
+TOAST_ID = APP_NAME  # AppUserModelID: под этим именем Windows хранит наши уведомления
+TOAST_PS = r"""
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null
+$x = New-Object Windows.Data.Xml.Dom.XmlDocument
+$x.LoadXml($env:SRPSKI_TOAST)
+$n = [Windows.UI.Notifications.ToastNotification]::new($x)
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:SRPSKI_TOAST_ID).Show($n)
+"""
+
+
+def register_toast_id():
+    """Регистрирует имя и значок программы для уведомлений (HKCU, без прав администратора)."""
+    import winreg
+    icon = ROOT / "extension" / "icons" / "icon128.png"
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\AppUserModelId\{TOAST_ID}") as k:
+        winreg.SetValueEx(k, "DisplayName", 0, winreg.REG_SZ, "Srpski titlovi")
+        if icon.exists():
+            winreg.SetValueEx(k, "IconUri", 0, winreg.REG_SZ, str(icon))
+
+
+def win_toast(text):
+    """Уведомление Windows через WinRT (PowerShell). True — показано; False — пусть покажет трей."""
+    from xml.sax.saxutils import escape
+    try:
+        register_toast_id()
+        xml = ('<toast><visual><binding template="ToastGeneric">'
+               f"<text>Srpski titlovi</text><text>{escape(text)}</text></binding></visual></toast>")
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", TOAST_PS],
+                           env={**os.environ, "SRPSKI_TOAST": xml, "SRPSKI_TOAST_ID": TOAST_ID},
+                           capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+        if r.returncode == 0:
+            return True
+        print(f"[tray] уведомление Windows не показано: {r.stderr.decode('utf-8', 'replace')[:300]}", flush=True)
+    except Exception as e:  # noqa: BLE001 — уведомление не должно ронять программу
+        print(f"[tray] уведомление Windows не показано: {e!r}", flush=True)
+    return False
+
+
 def already_running():
     import urllib.request
     try:
@@ -317,7 +356,13 @@ def main():
         os._exit(0)  # фоновые потоки (распознавание) не ждём: прогресс уже на диске
 
     def notify(text):
-        ui(icon.notify, text, "Srpski titlovi")
+        # на Windows — настоящее уведомление: оно остаётся в центре уведомлений и при «Не беспокоить»;
+        # всплывашка значка трея (pystray) туда не попадает
+        if sys.platform == "win32":
+            threading.Thread(target=lambda: win_toast(text) or ui(icon.notify, text, "Srpski titlovi"),
+                             daemon=True).start()
+        else:
+            ui(icon.notify, text, "Srpski titlovi")
 
     def is_busy():
         with server.jobs_lock:
