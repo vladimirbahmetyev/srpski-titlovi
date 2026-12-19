@@ -61,6 +61,57 @@ def reveal(path):
         subprocess.Popen(["xdg-open", str(path.parent)])
 
 
+VIDEO_PATTERNS = "*.mp4 *.mkv *.webm *.mov *.avi *.m4v *.ts *.mp3 *.m4a *.wav *.flac *.ogg"
+
+
+class PickerBusy(Exception):
+    pass
+
+
+_pick_lock = threading.Lock()
+
+
+def pick_file(title):
+    """Системное окно выбора видео на этом компьютере -> путь или None (отменили).
+
+    Браузер путь к файлу не отдаёт (только содержимое), а копировать гигабайты незачем —
+    поэтому окно открывает сервер: он и так работает у пользователя.
+    """
+    if not _pick_lock.acquire(blocking=False):
+        raise PickerBusy()
+    try:
+        if sys.platform == "darwin":
+            r = subprocess.run(["osascript", "-e",
+                                f'POSIX path of (choose file with prompt "{title}" '
+                                'of type {"public.movie", "public.audio"})'],
+                               capture_output=True, text=True)
+            return r.stdout.strip() or None
+        if sys.platform == "win32":
+            import tkinter
+            from tkinter import filedialog
+            root = tkinter.Tk()
+            root.withdraw()
+            root.attributes("-topmost", True)  # иначе окно откроется за браузером
+            try:
+                path = filedialog.askopenfilename(parent=root, title=title, filetypes=[
+                    ("Video", VIDEO_PATTERNS), ("*", "*.*")])
+            finally:
+                root.destroy()
+            return path or None
+        r = subprocess.run(["zenity", "--file-selection", f"--title={title}"], capture_output=True, text=True)
+        return r.stdout.strip() or None
+    finally:
+        _pick_lock.release()
+
+
+def local_source(url):
+    if url and url.startswith("file:"):
+        from urllib.parse import urlparse
+        from urllib.request import url2pathname
+        return Path(url2pathname(urlparse(url).path))
+    return None
+
+
 class Exports:
     """Задачи «MP4 с субтитрами», по одной на видео; идут в своих потоках, параллельно
     с распознаванием (сеть и диск, а не видеокарта)."""
@@ -97,7 +148,8 @@ class Exports:
             cur = self.items.get(jid)
             if cur and cur.get("state") in ("downloading", "muxing"):
                 return dict(cur)  # уже идёт
-            self.items[jid] = {"state": "downloading", "progress": 0.0, "error": None,
+            state = "muxing" if local_source(data["url"]) else "downloading"  # своё видео не качаем
+            self.items[jid] = {"state": state, "progress": 0.0, "error": None,
                                "file": None, "updated": time.time()}
         threading.Thread(target=self._run, args=(jid, data), name=f"mp4-{jid}", daemon=True).start()
         return self.status()[jid]
@@ -109,8 +161,15 @@ class Exports:
         try:
             shutil.rmtree(tmp, ignore_errors=True)
             tmp.mkdir(parents=True)
-            print(f"[mp4] {jid}: скачиваю видео", flush=True)
-            src = self.download_video(data["url"], tmp, lambda p: self._set(jid, progress=round(p, 4)))
+            local = local_source(data["url"])
+            if local is not None:
+                # своё видео с диска: не качаем, готовый файл — рядом с ним
+                if not local.is_file():
+                    raise FileNotFoundError(str(local))
+                src = local
+            else:
+                print(f"[mp4] {jid}: скачиваю видео", flush=True)
+                src = self.download_video(data["url"], tmp, lambda p: self._set(jid, progress=round(p, 4)))
             self._set(jid, state="muxing", progress=1.0)
             subs = []
             for script, _ in TRACKS:
@@ -119,10 +178,27 @@ class Exports:
                 f.write_text(export.make_srt(segs), "utf-8")
                 subs.append(f)
             out_dir = Path(self.out_dir) if self.out_dir else downloads_dir()
-            out_dir.mkdir(parents=True, exist_ok=True)
-            out = unique_path(out_dir, export.filename(data.get("title"), ".mp4"))
-            self.mux(src, subs, tmp / "out.mp4")
-            shutil.move(str(tmp / "out.mp4"), out)
+            name = export.filename(data.get("title"), "")
+            if local is not None:
+                out_dir, name = local.parent, f"{local.stem} (titlovi)"
+            try:
+                self.mux(src, subs, tmp / "out.mp4")
+                made, ext = tmp / "out.mp4", ".mp4"
+            except RuntimeError as e:
+                if local is None:
+                    raise
+                # кодеки файла не помещаются в MP4 (бывает у MKV/AVI) — MKV с дорожками SRT
+                print(f"[mp4] {jid}: в MP4 не собрать ({e}) — делаю MKV", flush=True)
+                self.mux(src, subs, tmp / "out.mkv", sub_codec="srt")
+                made, ext = tmp / "out.mkv", ".mkv"
+            try:
+                out_dir.mkdir(parents=True, exist_ok=True)
+                out = unique_path(out_dir, name + ext)
+                shutil.move(str(made), out)
+            except OSError:
+                # в папку исходника писать нельзя — в «Загрузки»
+                out = unique_path(downloads_dir(), name + ext)
+                shutil.move(str(made), out)
             self._set(jid, state="done", file=str(out), size=out.stat().st_size)
             print(f"[mp4] {jid}: готово — {out} ({out.stat().st_size // 2**20} МБ)", flush=True)
         except Exception as e:
@@ -159,20 +235,22 @@ class Exports:
             raise RuntimeError("yt-dlp не сохранил видео")
         return files[0]
 
-    def mux(self, src, subs, out):
-        """Видео и звук как есть (-c copy) + дорожки субтитров mov_text (родной формат MP4)."""
+    def mux(self, src, subs, out, sub_codec="mov_text"):
+        """Видео и звук как есть (-c copy) + дорожки субтитров (mov_text — родной формат MP4)."""
         cmd = [self.ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(src)]
         for f in subs:
             cmd += ["-i", str(f)]
-        cmd += ["-map", "0:v:0", "-map", "0:a:0?"]
+        cmd += ["-map", "0:v:0?", "-map", "0:a:0?"]  # у аудиофайла видео нет
         for i in range(len(subs)):
             cmd += ["-map", f"{i + 1}:0"]
-        cmd += ["-c:v", "copy", "-c:a", "copy", "-c:s", "mov_text"]
+        cmd += ["-c:v", "copy", "-c:a", "copy", "-c:s", sub_codec]
         for i, (_, title) in enumerate(TRACKS[:len(subs)]):
             cmd += [f"-metadata:s:s:{i}", "language=srp", f"-metadata:s:s:{i}", f"title={title}",
                     f"-metadata:s:s:{i}", f"handler_name={title}",  # имя дорожки в MP4 — handler_name
                     f"-disposition:s:{i}", "default" if i == 0 else "0"]
-        cmd += ["-movflags", "+faststart", str(out)]
+        if str(out).endswith(".mp4"):
+            cmd += ["-movflags", "+faststart"]
+        cmd += [str(out)]
         r = subprocess.run(cmd, capture_output=True, text=True, creationflags=NO_WINDOW)
         if r.returncode != 0:
             raise RuntimeError(f"ffmpeg: {r.stderr.strip()[-300:]}")

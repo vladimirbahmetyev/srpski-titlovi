@@ -57,6 +57,10 @@ and click the player. The first lines appear in 10–30 seconds.
   the video. **MP4** downloads the video (up to 1080p, H.264) and adds two subtitle tracks,
   Latinica and Ћирилица, without re-encoding; the file goes to Downloads, and
   **Show MP4** opens its folder.
+- **Videos on this computer.** **＋ Video from this computer** on the app page opens a file
+  picker; the file is recognized in place, without copying, and resumes after a restart.
+  Its **MP4** goes next to the original as `<name> (titlovi).mp4`, or `.mkv` with SRT tracks
+  when the codecs do not fit MP4.
 - **Library.** Finished subtitles are cached and load instantly on rewatch; unfinished work
   resumes after a restart. Per video, **↻** re-recognizes from the current position and
   **✕** deletes. **⏸ Pause all** stops all recognition, e.g. while gaming.

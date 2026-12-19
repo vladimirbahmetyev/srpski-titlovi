@@ -96,6 +96,11 @@
 
   .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
   .section-head h2 { margin-right: auto; }
+  .pick { padding: 5px 12px; font-size: 13px; margin-bottom: 10px; }
+  .pick-msg { color: var(--muted); font-size: 13px; }
+  .pick-msg.error { color: var(--red); }
+  span.job-title { cursor: default; }
+  span.job-title:hover { color: var(--text); text-decoration: none; }
   .script { color: var(--muted); font-size: 13px; display: flex; gap: 8px; align-items: center; margin: 0 4px 10px; }
   select { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line);
     background: var(--card); color: var(--text); }
@@ -158,6 +163,8 @@
 
   <div class="section-head">
     <h2 data-l="videos"></h2>
+    <span id="pickMsg" class="pick-msg"></span>
+    <button id="pickLocal" class="soft pick" data-l="pickLocal"></button>
     <label class="script"><span data-l="pdfScript"></span>
       <select id="script">
         <option value="latin">Latinica</option>
@@ -242,6 +249,11 @@ const L = {
   footer: ['Алфавит и размер субтитров — в окне расширения. Данные и журнал (server.log): ',
     'Subtitle alphabet and size are in the extension window. Data and log (server.log): '],
   failed: ['не получилось', 'failed'],
+  pickLocal: ['＋ Видео с компьютера', '＋ Video from this computer'],
+  pickLocalTitle: ['Выбрать уже скачанное видео: распознать его и сделать субтитры',
+    'Pick a video already on this computer: recognize it and make subtitles'],
+  picking: ['Выберите файл в открывшемся окне…', 'Choose a file in the window that opened…'],
+  localFile: ['файл на компьютере', 'file on this computer'],
   pdfScript: ['Алфавит PDF и SRT', 'PDF and SRT script'],
   pdfTitle: ['Скачать субтитры в PDF: реплики с таймингами', 'Download subtitles as PDF: lines with timestamps'],
   pdfMaking: ['Собираю PDF…', 'Making the PDF…'],
@@ -383,12 +395,14 @@ function item(j) {
   const li = document.createElement('li');
   li.className = `job ${j.status}` + (busy ? ' busy' : '');
 
-  const a = document.createElement('a');
+  // видео с компьютера: file:// со страницы на http браузер не откроет — без ссылки
+  const local = (j.url || '').startsWith('file:');
+  const a = document.createElement(local ? 'span' : 'a');
   a.className = 'job-title';
-  a.textContent = j.title || j.id;
-  a.href = j.url || '#';
-  a.target = '_blank'; a.rel = 'noopener';
-  a.title = (j.title || '') + (j.error ? `\n\n${j.error}` : '');
+  a.textContent = (local ? '💾 ' : '') + (j.title || j.id);
+  if (!local) { a.href = j.url || '#'; a.target = '_blank'; a.rel = 'noopener'; }
+  a.title = (local ? decodeURIComponent(j.url.replace(/^file:\/\/\/?/, '')) : (j.title || ''))
+    + (j.error ? `\n\n${j.error}` : '');
 
   const meta = document.createElement('div');
   meta.className = 'job-meta';
@@ -495,6 +509,22 @@ async function download(j, kind) {
 
 $('script').value = localStorage.getItem('pdfScript') || 'latin';
 $('script').addEventListener('change', () => localStorage.setItem('pdfScript', $('script').value));
+
+// своё видео с диска: окно выбора открывает сервер (браузер путь к файлу не отдаёт)
+$('pickLocal').title = tr('pickLocalTitle');
+$('pickLocal').addEventListener('click', async () => {
+  const b = $('pickLocal'), msg = $('pickMsg');
+  b.disabled = true; msg.className = 'pick-msg'; msg.textContent = tr('picking');
+  try {
+    await api('/local/pick', {});
+    msg.textContent = '';
+  } catch (e) {
+    msg.className = 'pick-msg error'; msg.textContent = e.message;
+    setTimeout(() => { msg.textContent = ''; }, 6000);
+  }
+  b.disabled = false;
+  poll();
+});
 
 $('pauseAll').addEventListener('click', async () => {
   try { await api('/pause_all', { paused: !pausedAll }); } catch {}

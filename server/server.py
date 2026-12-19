@@ -15,6 +15,7 @@ API (только 127.0.0.1):
   GET  /jobs/<id>?from=0&script=latin|cyrillic|original
 """
 
+import hashlib
 import json
 import os
 import re
@@ -28,6 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, quote, urlparse
+from urllib.request import url2pathname
 
 import logs
 
@@ -423,7 +425,52 @@ def list_jobs(limit=30):
                   key=lambda j: (active.get(j["status"], 2), -j["updated"]))[:limit]
 
 
+# ---------------------------------------------------------------- видео с компьютера
+
+def local_path(url):
+    """file:///… -> путь к видео на этом компьютере (иначе None)."""
+    if not url or not url.startswith("file:"):
+        return None
+    return Path(url2pathname(urlparse(url).path))
+
+
+def local_job_id(path):
+    """Один и тот же файл — одна задача (по пути и размеру; mtime при копировании меняется)."""
+    p = Path(path).resolve()
+    h = hashlib.sha1(f"{str(p).lower()}|{p.stat().st_size}".encode("utf-8")).hexdigest()[:12]
+    return f"local-{h}"
+
+
+def submit_local(path, start=0, background=True):
+    """Видео с диска: без скачивания и без вкладки — распознаём в фоне."""
+    path = Path(path)
+    if not path.is_file():
+        raise ValueError(t("local_missing", path=path))
+    jid = local_job_id(path)
+    deleted_ids.discard(jid)
+    with jobs_lock:
+        job = jobs.get(jid)
+        if job and job.status in ("error", "stopped"):
+            job = None
+        if job is None:
+            job = Job(jid, path.resolve().as_uri(), start)
+            job.title = path.stem
+            job._info = None
+            load_saved(job)
+            jobs[jid] = job
+        job.focus = max(0.0, float(start or 0))
+        job.updated = time.time()
+        job.pinned = True  # вкладки у такого видео нет — смотреть «зрителя» нечего
+        prioritize(job)
+    print(f"[local] {jid}: {path}", flush=True)
+    with work_cv:
+        work_cv.notify_all()
+    return job
+
+
 def submit(url, start, background=False):
+    if local_path(url):
+        return submit_local(local_path(url), start, background)
     url = canonical_url(url)
     start = max(0.0, float(start or 0))
     qid0 = quick_job_id(url)
@@ -473,6 +520,16 @@ def submit(url, start, background=False):
 
 
 def download(job):
+    lp = local_path(job.url)
+    if lp is not None:
+        # видео с компьютера: ничего не качаем, звук читаем прямо из файла
+        if not lp.is_file():
+            raise FileNotFoundError(t("local_missing", path=lp))
+        job.status = "transcribing"
+        job.updated = time.time()
+        audio = decode_audio(lp, sampling_rate=SR)
+        job.duration = len(audio) / SR
+        return str(lp), audio
     job.status = "downloading"
     job.updated = time.time()
     with yt_dlp.YoutubeDL(ydl_opts()) as ydl:
@@ -738,10 +795,12 @@ def run_job(job):
     save_progress(job, complete=True)
     job.status = "done"
     job.updated = time.time()
-    try:
-        os.remove(path)
-    except OSError:
-        pass
+    # удаляем только своё скачанное аудио, а не видео пользователя с диска
+    if Path(path).resolve().parent == CACHE.resolve():
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 # ---------------------------------------------------------------- вылеты
@@ -1037,6 +1096,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"ok": True})
             threading.Thread(target=on_shutdown, daemon=True).start()
             return
+        if path == "/local/pick":
+            import video
+            try:
+                picked = video.pick_file(t("pick_title"))
+            except video.PickerBusy:
+                return self.send(409, {"error": t("pick_busy")})
+            if not picked:
+                return self.send(200, {"cancelled": True})
+            try:
+                return self.send(200, submit_local(picked).summary())
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
         m = re.fullmatch(r"/jobs/([\w.-]+)/mp4", path)
         if m:
             try:

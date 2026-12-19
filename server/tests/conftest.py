@@ -66,6 +66,8 @@ class FakeVideos:
         return f"youtube-{vid.lower()}", info
 
     def download(self, job):
+        if server.local_path(job.url):
+            return _real_download(job)  # видео с компьютера — настоящее чтение файла через ffmpeg
         job.status = "downloading"
         job.updated = time.time()
         vid = server.youtube_id(job.url)
@@ -101,6 +103,7 @@ class FakeModel:
             t = end
 
 
+_real_download = server.download
 videos = FakeVideos()
 model = FakeModel()
 server.job_id_for = videos.job_id_for

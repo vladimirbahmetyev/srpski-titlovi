@@ -154,7 +154,8 @@ function jobItem(j) {
   a.href = j.url || '#';
   a.addEventListener('click', (e) => {
     e.preventDefault();
-    if (j.url) chrome.tabs.create({ url: j.url });
+    // видео с компьютера (file://) расширению не открыть — только с YouTube и т.п.
+    if (j.url && !j.url.startsWith('file:')) chrome.tabs.create({ url: j.url });
   });
 
   const meta = document.createElement('div');
