@@ -32,7 +32,8 @@ def make_clip(path, sec=3):
 
 
 def streams(path):
-    r = subprocess.run([server.FFMPEG, "-hide_banner", "-i", str(path)], capture_output=True, text=True)
+    r = subprocess.run([server.FFMPEG, "-hide_banner", "-i", str(path)], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
     return r.stderr
 
 

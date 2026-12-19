@@ -56,9 +56,9 @@ and click the player. The first lines appear in 10–30 seconds.
 - **SRT and video.** **SRT** downloads the subtitle file; players such as VLC load it next to
   the video. **MKV** / **MP4** downloads the video (up to 1080p, H.264) with two subtitle
   tracks, Latinica and Ћирилица, not burned in and without re-encoding, to
-  Videos › Srpski titlovi (Movies on macOS); **Show** opens it there. Pick the format on the
-  page: Windows Media Player shows embedded subtitles only in MKV, iPhone and QuickTime play
-  only MP4. An MP4 also gets `<name>.srt` and `<name>.sr-Cyrl.srt` next to it for Windows.
+  Videos › Srpski titlovi (Movies on macOS); **Show** opens it there. Use **MKV** for Windows
+  Media Player (it shows embedded subtitles only in MKV), VLC and Android, **MP4** for iPhone
+  and Mac. An MP4 also gets `<name>.srt` and `<name>.sr-Cyrl.srt` next to it for Windows.
 - **Videos on this computer.** **＋ Video from this computer** on the app page opens a file
   picker; the file is recognized in place, without copying, and resumes after a restart.
   Its video goes next to the original as `<name> (titlovi).mkv` or `.mp4` (MKV when the

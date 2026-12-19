@@ -177,12 +177,6 @@
         <option value="cyrillic">Ћирилица</option>
       </select>
     </label>
-    <label class="script" title=""><span data-l="videoFormat"></span>
-      <select id="videoFormat">
-        <option value="mkv" data-l="fmtMkv"></option>
-        <option value="mp4" data-l="fmtMp4"></option>
-      </select>
-    </label>
   </div>
   <section class="card">
     <ul id="jobs" class="jobs"></ul>
@@ -291,9 +285,8 @@ const L = {
   mp4Show: ['📂 Показать {fmt}', '📂 Show {fmt}'],
   mp4ShowTitle: ['Показать файл в папке', 'Show the file in its folder'],
   mp4Error: ['{fmt}: {e}', '{fmt}: {e}'],
-  videoFormat: ['Видео', 'Video'],
-  fmtMkv: ['MKV — Windows, VLC, Android', 'MKV: Windows, VLC, Android'],
-  fmtMp4: ['MP4 — iPhone, Mac', 'MP4: iPhone, Mac'],
+  fmtMkv: ['Для Медиаплеера Windows, VLC, Android', 'For Windows Media Player, VLC, Android'],
+  fmtMp4: ['Для iPhone и Mac', 'For iPhone and Mac'],
 };
 const tr = (k, vars = {}) => (L[k]?.[ru ? 0 : 1] ?? globalThis.I18N_STRINGS?.[k]?.[ru ? 0 : 1] ?? k)
   .replace(/\{(\w+)\}/g, (m, v) => (v in vars ? vars[v] : m));
@@ -482,18 +475,21 @@ function item(j) {
   if (j.status === 'done' || (j.progress || 0) > 0) {
     actions.append(btn('PDF', 'soft', () => act(j.id, tr('pdfMaking'), () => download(j, 'pdf')), tr('pdfTitle')));
     actions.append(btn('SRT', 'soft', () => act(j.id, tr('pdfMaking').replace('PDF', 'SRT'), () => download(j, 'srt')), tr('srtTitle')));
+    // две кнопки: MKV (Медиаплеер Windows видит встроенные субтитры только в нём) и MP4 (iPhone/Mac).
+    // Готовый формат превращается в «Показать», второй можно скачать следом
     const ex = exportsState[j.id];
-    if (ex?.state === 'done') {
-      const shown = (ex.format || 'mp4').toUpperCase();
-      actions.append(btn(tr('mp4Show', { fmt: shown }), 'soft', () => act(j.id, tr('mp4Show', { fmt: shown }),
-        () => api(`/exports/${encodeURIComponent(j.id)}/reveal`, {})), tr('mp4ShowTitle')));
-    } else {
-      const running = ex && ['downloading', 'muxing'].includes(ex.state);
-      const fmt = $('videoFormat').value;
-      const b = btn(fmt.toUpperCase(), 'soft', () => act(j.id, tr('mp4Starting', { fmt: fmt.toUpperCase() }), async () => {
+    const running = ex && ['downloading', 'muxing'].includes(ex.state);
+    for (const fmt of ['mkv', 'mp4']) {
+      const F = fmt.toUpperCase();
+      if (ex?.state === 'done' && (ex.format || 'mp4') === fmt) {
+        actions.append(btn(tr('mp4Show', { fmt: F }), 'soft', () => act(j.id, tr('mp4Show', { fmt: F }),
+          () => api(`/exports/${encodeURIComponent(j.id)}/reveal`, {})), tr('mp4ShowTitle')));
+        continue;
+      }
+      const b = btn(F, 'soft', () => act(j.id, tr('mp4Starting', { fmt: F }), async () => {
         exportsState = { ...exportsState,
           [j.id]: await api(`/jobs/${encodeURIComponent(j.id)}/video`, { format: fmt }) };
-      }), tr('mp4Title'));
+      }), tr(fmt === 'mkv' ? 'fmtMkv' : 'fmtMp4') + '. ' + tr('mp4Title'));
       b.disabled = !!running;
       actions.append(b);
     }
@@ -543,13 +539,6 @@ async function download(j, kind) {
 
 $('script').value = localStorage.getItem('pdfScript') || 'latin';
 $('script').addEventListener('change', () => localStorage.setItem('pdfScript', $('script').value));
-// формат видео: встроенные субтитры Медиаплеер Windows видит только в MKV, iPhone/Mac — только MP4.
-// Пока не выбран — по системе (её сообщает /app/info)
-$('videoFormat').value = localStorage.getItem('videoFormat') || 'mkv';
-$('videoFormat').addEventListener('change', () => {
-  localStorage.setItem('videoFormat', $('videoFormat').value);
-  renderedKey = ''; render(lastJobs);  // на кнопках — выбранный формат
-});
 
 // своё видео с диска: окно выбора открывает сервер (браузер путь к файлу не отдаёт)
 $('pickLocal').title = tr('pickLocalTitle');
@@ -587,10 +576,6 @@ async function poll() {
       const info = await api('/app/info');
       infoLoaded = true;
       setExtPath(info.ext_path);
-      if (!localStorage.getItem('videoFormat')) {
-        $('videoFormat').value = info.platform === 'darwin' ? 'mp4' : 'mkv';
-        renderedKey = '';
-      }
       $('version').textContent = (ru ? 'версия ' : 'version ') + info.version;
       $('version').hidden = false;
       $('footer').innerHTML = '';
