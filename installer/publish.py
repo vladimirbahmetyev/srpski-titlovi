@@ -2,8 +2,10 @@
 
     python installer/publish.py mac     dist/SrpskiTitlovi.dmg
     python installer/publish.py windows dist/SrpskiTitlovi-Setup.exe
+    python installer/publish.py mac dist/SrpskiTitlovi.dmg --push   # + коммит и push (CI)
 
-Используется в GitHub Actions (.github/workflows/release.yml). Коммит и push делает вызывающий.
+Используется в GitHub Actions (.github/workflows/release.yml). Без --push коммит и push
+делает вызывающий.
 """
 import datetime
 import hashlib
@@ -13,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -49,13 +52,14 @@ def built_version():
 
 
 def main(platform, src):
+    """Положить установщик в releases/. False — пропущено: в main уже более новая версия."""
     name, marker = TARGETS[platform]
     version = json.loads((ROOT / "extension/manifest.json").read_text("utf-8"))["version"]
     built = built_version()
     if built and built != version:
         print(f"{platform}: собрано из {built}, а в main уже {version} — не выкладываю, "
               f"установщик {version} соберёт свой запуск")
-        return
+        return False
     today = str(datetime.date.today())
 
     dst = ROOT / "releases" / name
@@ -79,7 +83,42 @@ def main(platform, src):
     }
     path.write_text(json.dumps(latest, indent=2) + "\n", "utf-8")
     print(f"{platform}: releases/{name} ({version})")
+    return True
+
+
+def git(*args, check=True):
+    return subprocess.run(["git", *args], cwd=ROOT, check=check)
+
+
+def publish_and_push(platform, src, attempts=8):
+    """Выложить и запушить, повторяя поверх свежего main.
+
+    Mac и Windows выкладываются независимо и могут пушить одновременно (или вместе
+    с обычным коммитом): при отказе push берём свежий main и выкладываем заново —
+    rebase тут не нужен, файлы просто пишутся ещё раз.
+    """
+    label = {"mac": "Mac", "windows": "Windows"}[platform]
+    for i in range(1, attempts + 1):
+        git("fetch", "-q", "origin", "main")
+        git("reset", "-q", "--hard", "origin/main")
+        if not main(platform, src):
+            return
+        git("add", "releases", "README.md")
+        if git("diff", "--cached", "--quiet", check=False).returncode == 0:
+            print("Нечего выкладывать: этот установщик уже в main")
+            return
+        version = json.loads((ROOT / "extension/manifest.json").read_text("utf-8"))["version"]
+        git("commit", "-q", "-m", f"Installers {version} ({label})")
+        if git("push", "-q", "origin", "HEAD:main", check=False).returncode == 0:
+            print(f"Запушено с попытки {i}")
+            return
+        print(f"push отклонён (попытка {i} из {attempts}), повторяю поверх свежего main", flush=True)
+        time.sleep(5 * i)
+    sys.exit(f"Не удалось запушить {label} за {attempts} попыток")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    if "--push" in sys.argv:
+        publish_and_push(sys.argv[1], sys.argv[2])
+    else:
+        main(sys.argv[1], sys.argv[2])

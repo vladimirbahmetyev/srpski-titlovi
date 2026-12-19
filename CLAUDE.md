@@ -24,7 +24,7 @@ change it releases; bump `extension/manifest.json`, `server/pyproject.toml` and 
 together.
 
 **Automated commits** keep fixed subjects so they are easy to filter:
-`Installers X.Y.Z (Windows and Mac|Mac|Windows)` from `.github/workflows/release.yml`,
+`Installers X.Y.Z (Mac|Windows)` from `.github/workflows/release.yml` (one per platform),
 `Mac installer X.Y.Z` from `release-mac.sh`, `Windows installer X.Y.Z` from `release-windows.ps1`.
 
 Example:

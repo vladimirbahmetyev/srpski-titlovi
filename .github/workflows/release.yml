@@ -1,4 +1,7 @@
 # Сборка установщиков для Windows и Mac и выкладка в releases/ (+ latest.json, README).
+# Mac и Windows идут независимо: каждый выкладывается сам, как только собран, и не ждёт
+# другого. Раннеры macOS на GitHub бывают долго в очереди и иногда падают — у Mac длинный
+# таймаут и повторы сборки; Windows от этого не задерживается.
 # Срабатывает на push в main, если версия в extension/manifest.json новее выложенной
 # в releases/latest.json. Вручную (Actions → Release → Run workflow) — можно пересобрать
 # текущую версию принудительно.
@@ -30,10 +33,6 @@ on:
         type: choice
         options: [both, mac, windows]
         default: both
-
-concurrency:
-  group: release
-  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -75,21 +74,60 @@ jobs:
 
   mac:
     needs: [check, tests]
+    concurrency:  # новая версия отменяет сборку старой: её всё равно не выложили бы
+      group: release-mac
+      cancel-in-progress: true
     if: needs.check.outputs.mac == 'true'
     runs-on: macos-latest  # Apple Silicon
+    timeout-minutes: 300   # время в очереди сюда не входит, GitHub ждёт раннер до суток
     steps:
       - uses: actions/checkout@v7
-      - run: ./build-mac.sh
+      - name: Сборка (до 3 попыток)
+        run: |
+          for i in 1 2 3; do
+            rm -rf dist
+            ./build-mac.sh && exit 0
+            echo "::warning::сборка Mac не удалась (попытка $i из 3)"
+            sleep 60
+          done
+          exit 1
       - uses: actions/upload-artifact@v7
         with:
           name: mac
           path: dist/SrpskiTitlovi.dmg
           retention-days: 7
 
+  publish-mac:
+    needs: [mac]
+    concurrency:
+      group: publish-mac
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/download-artifact@v8
+        with:
+          name: mac
+          path: dist
+      - name: Выложить в releases/ и запушить
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 installer/publish.py mac dist/SrpskiTitlovi.dmg --push
+
   windows:
     needs: [check, tests]
+    concurrency:  # новая версия отменяет сборку старой: её всё равно не выложили бы
+      group: release-windows
+      cancel-in-progress: true
     if: needs.check.outputs.windows == 'true'
     runs-on: windows-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
@@ -99,21 +137,32 @@ jobs:
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup -y --no-progress
           }
-      - shell: pwsh
-        run: ./build-windows.ps1
+      - name: Сборка (до 2 попыток)
+        shell: pwsh
+        run: |
+          foreach ($i in 1, 2) {
+            Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
+            try {
+              ./build-windows.ps1
+              if (Test-Path dist/SrpskiTitlovi-Setup.exe) { exit 0 }
+            } catch { Write-Host $_ }
+            Write-Host "::warning::сборка Windows не удалась (попытка $i из 2)"
+            Start-Sleep 30
+          }
+          exit 1
       - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: dist/SrpskiTitlovi-Setup.exe
           retention-days: 7
 
-  publish:
-    needs: [check, mac, windows]
-    # хотя бы одна сборка прошла и ни одна не упала
-    if: >-
-      !cancelled() && !contains(needs.*.result, 'failure') &&
-      (needs.mac.result == 'success' || needs.windows.result == 'success')
+  publish-windows:
+    needs: [windows]
+    concurrency:
+      group: publish-windows
+      cancel-in-progress: false
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
@@ -122,27 +171,10 @@ jobs:
           ref: main
       - uses: actions/download-artifact@v8
         with:
+          name: windows
           path: dist
-      - name: Выложить в releases/
-        run: |
-          if [ -f dist/mac/SrpskiTitlovi.dmg ]; then
-            python3 installer/publish.py mac dist/mac/SrpskiTitlovi.dmg
-          fi
-          if [ -f dist/windows/SrpskiTitlovi-Setup.exe ]; then
-            python3 installer/publish.py windows dist/windows/SrpskiTitlovi-Setup.exe
-          fi
-          git status --short
-      - name: Commit и push
-        env:
-          VERSION: ${{ needs.check.outputs.version }}
-          BUILT: ${{ needs.mac.result == 'success' && needs.windows.result == 'success' && 'Windows and Mac' || needs.mac.result == 'success' && 'Mac' || 'Windows' }}
+      - name: Выложить в releases/ и запушить
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add releases README.md
-          if git diff --cached --quiet; then
-            echo "Нечего выкладывать (сборка устарела: в main уже новая версия)"; exit 0
-          fi
-          git commit -m "Installers $VERSION ($BUILT)"
-          git pull --rebase
-          git push
+          python3 installer/publish.py windows dist/SrpskiTitlovi-Setup.exe --push
