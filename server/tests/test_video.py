@@ -141,3 +141,19 @@ def test_mp4_errors(api, mp4_exports):
         "complete": False, "covered": [], "segments": []}), "utf-8")
     assert api.post(f"/jobs/{jid}/mp4")[0] == 409
     assert api.post("/exports/youtube-nope/reveal")[0] == 404
+
+
+def test_default_folder_is_videos_srpski_titlovi():
+    d = video.out_dir_default()
+    assert d.name == "Srpski titlovi"
+    assert d.parent == video.videos_dir()
+
+
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="Проводник — только Windows")
+def test_reveal_quotes_only_the_path(monkeypatch, tmp_path):
+    """Регресс: путь с пробелами в «/select,…» целиком в кавычках — Проводник открывал «Документы»."""
+    got = []
+    monkeypatch.setattr(video.subprocess, "Popen", lambda cmd, **kw: got.append(cmd))
+    f = tmp_path / "Ivana Živojinović Kako sam.mp4"
+    video.reveal(f)
+    assert got == [f'explorer /select,"{f}"']

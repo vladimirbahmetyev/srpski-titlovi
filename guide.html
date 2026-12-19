@@ -276,12 +276,12 @@ const L = {
   pdfMaking: ['Собираю PDF…', 'Making the PDF…'],
   srtTitle: ['Скачать субтитры файлом SRT: плееры подхватывают его рядом с видео',
     'Download subtitles as an SRT file: players pick it up next to the video'],
-  mp4Title: ['Скачать видео (до 1080p) с дорожками субтитров Latinica и Ћирилица в «Загрузки»',
-    'Download the video (up to 1080p) with Latinica and Ћирилица subtitle tracks to Downloads'],
+  mp4Title: ['Скачать видео (до 1080p) с дорожками субтитров Latinica и Ћирилица в «Видео» › Srpski titlovi',
+    'Download the video (up to 1080p) with Latinica and Ћирилица subtitle tracks to Videos › Srpski titlovi'],
   mp4Starting: ['Запускаю MP4…', 'Starting MP4…'],
   mp4Downloading: ['MP4: скачиваю видео · {pct}%', 'MP4: downloading the video · {pct}%'],
   mp4Muxing: ['MP4: добавляю субтитры…', 'MP4: adding subtitles…'],
-  mp4Done: ['MP4 в «Загрузках»', 'MP4 is in Downloads'],
+  mp4Done: ['MP4 готов', 'MP4 is ready'],
   mp4Show: ['📂 Показать MP4', '📂 Show MP4'],
   mp4ShowTitle: ['Показать файл в папке', 'Show the file in its folder'],
   mp4Error: ['MP4: {e}', 'MP4: {e}'],
@@ -450,6 +450,9 @@ function item(j) {
       e.append(sp, ex.state === 'muxing' ? tr('mp4Muxing') : tr('mp4Downloading', { pct: pctEx }));
     } else if (ex.state === 'done') {
       e.className = 'state done'; e.textContent = tr('mp4Done'); e.title = ex.file || '';
+      // папка, куда лёг файл: «Видео\\Srpski titlovi» или рядом с исходником
+      const dir = (ex.file || '').replace(/[\\/][^\\/]*$/, '');
+      if (dir) e.textContent += ` · ${dir.split(/[\\/]/).slice(-2).join(' › ')}`;
     } else if (ex.state === 'error') {
       e.className = 'state error'; e.textContent = tr('mp4Error', { e: ex.error || '' });
     }

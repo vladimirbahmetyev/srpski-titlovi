@@ -1,7 +1,8 @@
 """MP4 с дорожками субтитров: скачать видео (до 1080p, H.264 — открывается везде) и добавить
 субтитры отдельными дорожками (Latinica и Ћирилица) без пережатия.
 
-Готовый файл кладём в «Загрузки»: он на 1–2 ГБ, гонять его ещё раз через браузер незачем.
+Готовый файл кладём в «Видео» › Srpski titlovi: он на 1–2 ГБ, гонять его ещё раз через браузер
+незачем. Своё видео с диска — рядом с исходником.
 """
 
 import shutil
@@ -22,23 +23,53 @@ TRACKS = [("latin", "Latinica"), ("cyrillic", "Ћирилица")]
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-def downloads_dir():
-    """Папка «Загрузки» пользователя (на Windows её могут перенести — спрашиваем систему)."""
+OUT_FOLDER = "Srpski titlovi"
+
+
+def _known_folder(guid_hex):
+    """Папка Windows по её GUID (пользователь мог её перенести — спрашиваем систему)."""
+    import ctypes
+    fid = (ctypes.c_byte * 16)(*bytes.fromhex(guid_hex))
+    p = ctypes.c_wchar_p()
+    if ctypes.windll.shell32.SHGetKnownFolderPath(fid, 0, None, ctypes.byref(p)) != 0:
+        return None
+    try:
+        return Path(p.value)
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree(p)
+
+
+def videos_dir():
+    """«Видео» пользователя (Windows — FOLDERID_Videos, Mac — ~/Movies)."""
     if sys.platform == "win32":
         try:
-            import ctypes
-            from ctypes import wintypes
-            guid = ctypes.c_byte * 16
+            # FOLDERID_Videos {18989B1D-99B5-455B-841C-AB7C74E4DDFC}, байты в порядке GUID
+            p = _known_folder("1D9B9818B5995B45841CAB7C74E4DDFC")
+            if p:
+                return p
+        except Exception:
+            pass
+        return Path.home() / "Videos"
+    if sys.platform == "darwin":
+        return Path.home() / "Movies"
+    return Path.home() / "Videos"
+
+
+def downloads_dir():
+    """«Загрузки» — запасная папка, если в «Видео» или рядом с исходником писать нельзя."""
+    if sys.platform == "win32":
+        try:
             # FOLDERID_Downloads {374DE290-123F-4565-9164-39C4925E467B}
-            fid = guid(*bytes.fromhex("90E24D373F126545916439C4925E467B"))
-            p = ctypes.c_wchar_p()
-            if ctypes.windll.shell32.SHGetKnownFolderPath(fid, 0, None, ctypes.byref(p)) == 0:
-                path = Path(p.value)
-                ctypes.windll.ole32.CoTaskMemFree(p)
-                return path
+            p = _known_folder("90E24D373F126545916439C4925E467B")
+            if p:
+                return p
         except Exception:
             pass
     return Path.home() / "Downloads"
+
+
+def out_dir_default():
+    return videos_dir() / OUT_FOLDER
 
 
 def unique_path(folder, name):
@@ -54,7 +85,9 @@ def reveal(path):
     """Показать файл в Проводнике / Finder."""
     path = Path(path)
     if sys.platform == "win32":
-        subprocess.Popen(["explorer", f"/select,{path}"], creationflags=NO_WINDOW)
+        # строкой, а не списком: Python взял бы в кавычки весь «/select,путь с пробелами», и
+        # Проводник, не поняв его, открыл бы «Документы»; кавычки нужны только вокруг пути
+        subprocess.Popen(f'explorer /select,"{path}"')
     elif sys.platform == "darwin":
         subprocess.Popen(["open", "-R", str(path)])
     else:
@@ -177,7 +210,7 @@ class Exports:
                 f = tmp / f"{script}.srt"
                 f.write_text(export.make_srt(segs), "utf-8")
                 subs.append(f)
-            out_dir = Path(self.out_dir) if self.out_dir else downloads_dir()
+            out_dir = Path(self.out_dir) if self.out_dir else out_dir_default()
             name = export.filename(data.get("title"), "")
             if local is not None:
                 out_dir, name = local.parent, f"{local.stem} (titlovi)"
@@ -196,7 +229,7 @@ class Exports:
                 out = unique_path(out_dir, name + ext)
                 shutil.move(str(made), out)
             except OSError:
-                # в папку исходника писать нельзя — в «Загрузки»
+                # в эту папку писать нельзя — в «Загрузки»
                 out = unique_path(downloads_dir(), name + ext)
                 shutil.move(str(made), out)
             self._set(jid, state="done", file=str(out), size=out.stat().st_size)
